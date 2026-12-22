@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { ADMIN_ROLES, SUPER_ADMIN_ROLES, authorizeApiRoles } from "@/lib/auth-utils";
 
 function adminClient() {
   return createClient(
@@ -11,6 +12,9 @@ function adminClient() {
 
 // GET /api/forms?safetyClassId=xxx  — check if a form exists for a class
 export async function GET(req: NextRequest) {
+  const auth = await authorizeApiRoles(ADMIN_ROLES);
+  if (!auth.ok) return auth.response;
+
   const safetyClassId = req.nextUrl.searchParams.get("safetyClassId");
   if (!safetyClassId) {
     return NextResponse.json({ error: "safetyClassId required" }, { status: 400 });
@@ -42,6 +46,9 @@ export async function GET(req: NextRequest) {
 
 // POST /api/forms — create a new MCQ form with questions
 export async function POST(req: NextRequest) {
+  const auth = await authorizeApiRoles(SUPER_ADMIN_ROLES, "Only super admins can manage forms");
+  if (!auth.ok) return auth.response;
+
   let body: any;
   try {
     body = await req.json();

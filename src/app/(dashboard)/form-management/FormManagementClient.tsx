@@ -6,6 +6,10 @@ import { Plus, FileText, ChartNoAxesColumn, Pencil, X, ChevronRight, Search, Che
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import SurveysSectionClient, {
+  SimpleFirm,
+  SurveyListItem,
+} from "./SurveysSection.client";
 
 const PAGE_SIZE = 10;
 
@@ -23,8 +27,14 @@ interface SafetyClassWithForm {
 
 export default function FormManagementClient({
   classes,
+  surveys = [],
+  firms = [],
+  initialTab = "forms",
 }: {
   classes: SafetyClassWithForm[];
+  surveys?: SurveyListItem[];
+  firms?: SimpleFirm[];
+  initialTab?: "forms" | "surveys";
 }) {
   const router = useRouter();
 
@@ -85,18 +95,34 @@ export default function FormManagementClient({
   return (
     <div>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
           <nav className="text-sm text-gray-500 mb-1">Home &gt; Forms</nav>
           <h1 className="text-3xl font-bold text-brand-blue">Forms</h1>
         </div>
-        <Button
-          onClick={() => setSelectModalOpen(true)}
-          className="bg-brand-blue hover:bg-brand-blue/90"
-        >
-          <Plus className="h-4 w-4 mr-2" /> Add Form
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            onClick={() => setSelectModalOpen(true)}
+            className="bg-brand-blue hover:bg-brand-blue/90"
+          >
+            <Plus className="h-4 w-4 mr-2" /> Add Form
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => router.push("/form-management/surveys/new")}
+            className="border-brand-blue text-brand-blue hover:bg-brand-blue/10"
+          >
+            <Plus className="h-4 w-4 mr-2" /> Create Survey
+          </Button>
+        </div>
       </div>
+
+      <SurveysSectionClient
+        surveys={surveys}
+        firms={firms}
+        defaultExpanded={initialTab === "surveys" || surveys.length > 0}
+      />
 
       {/* Search bar */}
       <div className="relative max-w-sm mb-4">

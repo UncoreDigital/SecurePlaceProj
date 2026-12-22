@@ -6,6 +6,7 @@ import FirmManagement from "./FirmManagement.client";
 import { createFirm, updateFirm, deleteFirm } from "./actions";
 import type { Firm } from "@/lib/types";
 import { SuperAdminGuard } from "@/components/AuthGuard";
+import { requireSuperAdminPageAccess } from "@/lib/auth-utils";
 import { Suspense } from "react";
 
 const REVALIDATE_PATH = "/dashboard/super-admin/firm-management";
@@ -76,6 +77,7 @@ async function FirmManagementContent({
 }: {
   searchParams?: { q?: string };
 }) {
+  await requireSuperAdminPageAccess();
   const sp = await searchParams;
   const q = sp?.q ?? "";
 

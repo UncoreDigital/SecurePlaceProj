@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { AdminGuard } from "@/components/AuthGuard";
+import { requireAdminAction, requireAdminPageAccess } from "@/lib/auth-utils";
 import type { Location } from "./columns";
 import LocationsClient from "./Locations.client";
 import { Suspense } from "react";
@@ -53,6 +54,7 @@ async function getLocations(): Promise<Location[]> {
 
 export async function createLocation(formData: FormData) {
   "use server";
+  await requireAdminAction();
   console.log("createLocation formData:", Object.fromEntries(formData.entries()));
   const name = String(formData.get("name") || "").trim();
   const address = String(formData.get("address") || "").trim();
@@ -181,6 +183,7 @@ export async function createLocation(formData: FormData) {
 
 export async function updateLocation(formData: FormData) {
   "use server";
+  await requireAdminAction();
 
   const id = String(formData.get("id") || "");
   const name = String(formData.get("name") || "").trim();
@@ -209,6 +212,7 @@ export async function updateLocation(formData: FormData) {
 
 export async function deleteLocation(formData: FormData) {
   "use server";
+  await requireAdminAction();
   
   const id = String(formData.get("id") || "");
   if (!id) {
@@ -244,6 +248,7 @@ function LoadingSpinner() {
 
 // Main component that loads data
 async function LocationsContent() {
+  await requireAdminPageAccess();
   const locations = await getLocations();
 
   return (

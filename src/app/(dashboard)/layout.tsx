@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Sidebar from "@/app/(dashboard)/components/Sidebar";
 import Header from "@/app/(dashboard)/components/Header";
 import { validateSession, setupSessionMonitoring, redirectToLogin } from "@/lib/session-utils";
@@ -25,6 +26,8 @@ export default function DashboardLayout({
 }) {
   const [isSidebarOpen, setSidebarOpen] = useState(true);
   const [isSessionValid, setIsSessionValid] = useState<boolean | null>(null);
+  const pathname = usePathname();
+  const router = useRouter();
 
   // Check session on every route access
   useEffect(() => {
@@ -44,6 +47,16 @@ export default function DashboardLayout({
       redirectToLogin();
       return;
     }
+
+    if (
+      user.role === "website_admin" &&
+      !(pathname === "/website" || pathname.startsWith("/website/"))
+    ) {
+      console.log('🚫 Dashboard: website_admin blocked from non-website route:', pathname);
+      setIsSessionValid(false);
+      router.replace("/website");
+      return;
+    }
     
     console.log('✅ Dashboard: Session valid for user:', user.email, '- Role:', user.role);
     setIsSessionValid(true);
@@ -56,7 +69,7 @@ export default function DashboardLayout({
     });
     
     return cleanup;
-  }, []);
+  }, [pathname, router]);
 
   const toggleSidebar = () => {
     setSidebarOpen(!isSidebarOpen);

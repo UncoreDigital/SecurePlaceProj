@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
 import { Skeleton } from "@/components/ui/skeleton";
+import { requireAdminPageAccess } from "@/lib/auth-utils";
 import CertificationsClient from "./Certifications.client";
 
 type CertItem = {
@@ -111,6 +112,7 @@ function LoadingSpinner() {
 }
 
 async function CertificationsContent() {
+  await requireAdminPageAccess();
   const supabase = await createServerSupabase();
   const { data: { user } } = await supabase.auth.getUser();
 

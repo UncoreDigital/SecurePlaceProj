@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { ADMIN_ROLES, authorizeApiRoles } from "@/lib/auth-utils";
 
 function adminClient() {
   return createClient(
@@ -14,6 +15,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ formId: string }> }
 ) {
+  const auth = await authorizeApiRoles(ADMIN_ROLES);
+  if (!auth.ok) return auth.response;
+
   const { formId } = await params;
   const firmId = req.nextUrl.searchParams.get("firmId");
   const locationId = req.nextUrl.searchParams.get("locationId");

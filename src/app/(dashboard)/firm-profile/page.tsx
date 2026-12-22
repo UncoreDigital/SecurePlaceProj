@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Building } from "lucide-react";
 import { FirmAdminGuard } from "@/components/AuthGuard";
+import { requirePageRoles } from "@/lib/auth-utils";
 import FirmProfileClient from "./FirmProfile.client";
 
 interface FirmProfile {
@@ -76,6 +77,7 @@ function LoadingSpinner() {
 }
 
 async function FirmProfileContent() {
+  await requirePageRoles(["firm_admin", "location_admin", "super_admin"]);
   // Get current user context server-side (same pattern as employees page)
   const supabase = await createServerSupabase();
   const { data: { user } } = await supabase.auth.getUser();

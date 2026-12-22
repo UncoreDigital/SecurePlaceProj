@@ -43,8 +43,9 @@ export default function AuthGuard({
     const hasRequiredRole = allowedRoles.includes(userRole);
     
     if (!hasRequiredRole) {
-      console.log(`🚫 AuthGuard: User role "${userRole}" not in allowed roles [${allowedRoles.join(', ')}], redirecting to:`, redirectTo);
-      router.push(redirectTo);
+      const targetRedirect = userRole === "website_admin" ? "/website" : redirectTo;
+      console.log(`🚫 AuthGuard: User role "${userRole}" not in allowed roles [${allowedRoles.join(', ')}], redirecting to:`, targetRedirect);
+      router.push(targetRedirect);
       return;
     }
 
@@ -79,6 +80,14 @@ export default function AuthGuard({
 export function SuperAdminGuard({ children, ...props }: Omit<AuthGuardProps, 'requiredRole'>) {
   return (
     <AuthGuard requiredRole="super_admin" {...props}>
+      {children}
+    </AuthGuard>
+  );
+}
+
+export function WebsiteAdminGuard({ children, ...props }: Omit<AuthGuardProps, 'requiredRole'>) {
+  return (
+    <AuthGuard requiredRole={["super_admin", "website_admin"]} {...props}>
       {children}
     </AuthGuard>
   );

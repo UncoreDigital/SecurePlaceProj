@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireWebsiteAccess } from "@/lib/auth-utils";
 import {
   marketing,
   describeError,
@@ -23,6 +24,9 @@ import type { ActionResult } from "../_lib/marketing";
 const REVALIDATE_PATH = "/website/blogs";
 
 export async function savePost(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
 
   const id = String(formData.get("id") || "").trim();
@@ -72,6 +76,9 @@ export async function savePost(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deletePost(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
   const id = String(formData.get("id") || "");
   if (!id) return { ok: false, error: "Nothing was selected." };
@@ -89,6 +96,9 @@ export async function deletePost(formData: FormData): Promise<ActionResult> {
 
 /** One-click publish / unpublish from the list, without opening the editor. */
 export async function togglePostStatus(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
 
   const id = String(formData.get("id") || "");

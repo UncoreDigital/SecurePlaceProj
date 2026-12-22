@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { requireAdminPageAccess } from "@/lib/auth-utils";
 import CertificationClient from "./CertificationClient";
 
 type CertificateData = {
@@ -78,6 +79,7 @@ function LoadingSpinner() {
 }
 
 async function CertificationContent() {
+  await requireAdminPageAccess();
   // Simulate async data loading
   await new Promise(resolve => setTimeout(resolve, 100));
   

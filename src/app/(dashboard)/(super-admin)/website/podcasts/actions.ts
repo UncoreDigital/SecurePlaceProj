@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireWebsiteAccess } from "@/lib/auth-utils";
 import { marketing, describeError, publishedAtFor, slugify } from "../_lib/marketing";
 import { explainWriteError } from "../_lib/marketing";
 import type { ActionResult } from "../_lib/marketing";
@@ -15,6 +16,9 @@ import type { ActionResult } from "../_lib/marketing";
 const REVALIDATE_PATH = "/website/podcasts";
 
 export async function saveEpisode(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
 
   const id = String(formData.get("id") || "").trim();
@@ -76,6 +80,9 @@ export async function saveEpisode(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteEpisode(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
   const id = String(formData.get("id") || "");
   if (!id) return { ok: false, error: "Nothing was selected." };

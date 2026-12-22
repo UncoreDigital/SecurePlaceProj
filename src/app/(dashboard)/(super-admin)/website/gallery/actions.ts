@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { requireWebsiteAccess } from "@/lib/auth-utils";
 import { describeError, slugify } from "../_lib/marketing";
 import type { ActionResult } from "./types";
 
@@ -46,6 +47,9 @@ function explainAlbumError(error: { code?: string; message?: string }, detail: s
 const BUCKET = "marketing-media";
 
 export async function saveAlbum(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
 
   const id = String(formData.get("id") || "").trim();
@@ -90,6 +94,9 @@ export async function saveAlbum(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteAlbum(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
   const id = String(formData.get("id") || "");
   if (!id) return { ok: false, error: "No album selected." };
@@ -126,6 +133,9 @@ export async function deleteAlbum(formData: FormData): Promise<ActionResult> {
 }
 
 export async function addPhoto(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
 
   const albumId = String(formData.get("albumId") || "");
@@ -162,6 +172,9 @@ export async function addPhoto(formData: FormData): Promise<ActionResult> {
 }
 
 export async function updatePhoto(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
 
   const id = String(formData.get("id") || "");
@@ -189,6 +202,9 @@ export async function updatePhoto(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deletePhoto(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
 
   const id = String(formData.get("id") || "");
@@ -217,6 +233,9 @@ export async function deletePhoto(formData: FormData): Promise<ActionResult> {
 }
 
 export async function setCoverPhoto(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const supabase = await createServerSupabase();
 
   const albumId = String(formData.get("albumId") || "");

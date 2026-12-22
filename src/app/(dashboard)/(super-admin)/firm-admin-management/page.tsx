@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import FirmAdminsClient from "./FirmAdmins.client";
 import { SuperAdminGuard } from "@/components/AuthGuard";
+import { requireSuperAdminAction, requireSuperAdminPageAccess } from "@/lib/auth-utils";
 import { createClient } from "@supabase/supabase-js";
 import type { FirmOption, FirmAdminRow } from "@/lib/types";
 import { Suspense } from "react";
@@ -75,6 +76,7 @@ async function getFirms(): Promise<FirmOption[]> {
 
 export async function createFirmAdmin(formData: FormData) {
   "use server";
+  await requireSuperAdminAction();
 
   const name = String(formData.get("name") || "").trim();
   const email = String(formData.get("email") || "")
@@ -124,6 +126,7 @@ export async function createFirmAdmin(formData: FormData) {
 
 export async function updateFirmAdmin(formData: FormData) {
   "use server";
+  await requireSuperAdminAction();
 
   const id = String(formData.get("id") || "");
   const name = String(formData.get("name") || "").trim();
@@ -170,6 +173,7 @@ export async function updateFirmAdmin(formData: FormData) {
 
 export async function deleteFirmAdmin(formData: FormData) {
   "use server";
+  await requireSuperAdminAction();
 
   const id = String(formData.get("id") || "");
   if (!id) return;
@@ -212,7 +216,7 @@ async function FirmAdminManagementContent({
 }: {
   searchParams?: { q?: string; firm?: string };
 }) {
-  // No server-side auth check - handled by AuthGuard using localStorage
+  await requireSuperAdminPageAccess();
   
   const sp = await searchParams;
   const q = sp?.q ?? "";

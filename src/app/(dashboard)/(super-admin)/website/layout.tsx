@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { SuperAdminGuard } from "@/components/AuthGuard";
+import { WebsiteAdminGuard } from "@/components/AuthGuard";
+import { requireWebsitePageAccess } from "@/lib/auth-utils";
 import WebsiteTabs from "./WebsiteTabs.client";
 
 /**
@@ -7,19 +8,18 @@ import WebsiteTabs from "./WebsiteTabs.client";
  *
  * Everything under /website authors content for the public marketing site
  * (secureplacetowork.com), which reads the marketing schema with the anon key.
- * Super admin only — firm and location admins manage their own organisation's
- * safety data and never publish to the public site.
- *
- * The guard is applied once here rather than repeated in every child page, so a
- * new screen added to this folder is protected by default rather than by
- * remembering to wrap it.
+ * Accessible only to super_admin and website_admin — verified both server-side
+ * (Supabase auth + user_profiles.role) and client-side via WebsiteAdminGuard.
  */
-export default function WebsiteLayout({ children }: { children: React.ReactNode }) {
+export default async function WebsiteLayout({ children }: { children: React.ReactNode }) {
+  const { role } = await requireWebsitePageAccess();
+  const homeHref = role === "website_admin" ? "/website" : "/super-admin-dashboard";
+
   return (
-    <SuperAdminGuard>
+    <WebsiteAdminGuard>
       <div className="container mx-auto">
         <nav className="mb-2 flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/super-admin-dashboard" className="hover:text-gray-700">
+          <Link href={homeHref} className="hover:text-gray-700">
             Home
           </Link>
           <span>&gt;</span>
@@ -36,6 +36,6 @@ export default function WebsiteLayout({ children }: { children: React.ReactNode 
 
         <div className="mt-6">{children}</div>
       </div>
-    </SuperAdminGuard>
+    </WebsiteAdminGuard>
   );
 }

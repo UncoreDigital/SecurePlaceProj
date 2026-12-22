@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
 import { Skeleton } from "@/components/ui/skeleton";
+import { requireAdminPageAccess } from "@/lib/auth-utils";
 import FirmAdminDashboardClient from "./FirmAdminDashboard.client";
 
 interface ChartDataPoint {
@@ -237,6 +238,7 @@ function LoadingSpinner() {
 }
 
 async function FirmAdminDashboardContent() {
+  await requireAdminPageAccess();
   // Get current user context server-side (same pattern as employees page)
   const supabase = await createServerSupabase();
   const { data: { user } } = await supabase.auth.getUser();

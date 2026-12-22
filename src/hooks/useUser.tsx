@@ -244,7 +244,7 @@ export const useUser = () => {
       console.log('📝 Fetching user profile...');
       const { data: profile, error: profileErr } = await supabase
         .from("user_profiles")
-        .select("first_name, last_name, role, firm_id, is_all_location_admin")
+        .select("first_name, last_name, role, firm_id, is_all_location_admin, is_active")
         .eq("id", authUser.id)
         .maybeSingle();
 
@@ -252,6 +252,11 @@ export const useUser = () => {
         console.warn('⚠️ Profile fetch warning:', profileErr.message);
         // Still try to set user with auth info only
         return buildSession(authUser, null, null);
+      }
+
+      if (profile && (profile as { is_active?: boolean | null }).is_active === false) {
+        clearUserFromStorage();
+        return null;
       }
 
       console.log('✅ Profile loaded:', profile ? `${profile.role} - ${[profile.first_name, profile.last_name].filter(Boolean).join(" ")} - is_all_location_admin: ${profile.is_all_location_admin}` : 'No profile data');
@@ -301,12 +306,18 @@ export const useUser = () => {
           console.log('🔐 User signed in/refreshed, fetching profile');
           const { data: profile, error: profileErr } = await supabase!
             .from("user_profiles")
-            .select("first_name, last_name, role, firm_id, is_all_location_admin")
+            .select("first_name, last_name, role, firm_id, is_all_location_admin, is_active")
             .eq("id", session.user.id)
             .maybeSingle();
 
           if (profileErr) {
             console.error('🚨 Profile fetch error in auth listener:', profileErr);
+          }
+
+          if (profile && (profile as { is_active?: boolean | null }).is_active === false) {
+            clearUserFromStorage();
+            queryClient.setQueryData(['user'], null);
+            return;
           }
 
           const locationId = await resolveLocationId(supabase!, session.user.id, profile ?? null);
@@ -340,46 +351,34 @@ export const useUser = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase, queryClient]);
 
-  // Fast logout function - prioritizes immediate redirect
+  // Fast logout function - clears local state and server cookies cleanly
   const logout = async () => {
     console.log('🚐 Starting FAST logout process...');
     
-    // Step 1: IMMEDIATELY clear local storage and redirect (don't wait for anything)
     try {
       clearUserFromStorage();
       queryClient.setQueryData(['user'], null);
       queryClient.clear();
+
+      // Ensure server auth cookies are cleared so middleware sees signed-out state
+      await Promise.race([
+        Promise.allSettled([
+          fetch('/api/auth/signout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            keepalive: true,
+          }),
+          supabase ? supabase.auth.signOut({ scope: 'local' }) : Promise.resolve(),
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
       
-      // Immediate redirect - don't wait for API calls
-      console.log('🔄 Immediate redirect to login...');
+      console.log('🔄 Redirecting to login...');
       window.location.href = '/';
-      
     } catch (error) {
-      // Even if clearing fails, force redirect
       console.warn('⚠️ Storage clear failed, forcing redirect anyway');
       window.location.href = '/';
     }
-    
-    // Step 2: Do cleanup in background (after redirect starts)
-    // This runs after the redirect, so user doesn't wait
-    setTimeout(async () => {
-      try {
-        // Background server-side logout
-        fetch('/api/auth/signout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        }).catch(() => {}); // Ignore errors
-        
-        // Background Supabase logout
-        if (supabase) {
-          supabase.auth.signOut({ scope: 'global' }).catch(() => {}); // Ignore errors
-        }
-        
-        console.log('🧹 Background cleanup completed');
-      } catch (error) {
-        console.log('🧹 Background cleanup had errors (ignored)');
-      }
-    }, 100); // Small delay to let redirect start
   };
 
   return { user: data, loading: isLoading, error: error ? error.message : null, logout, refetch };

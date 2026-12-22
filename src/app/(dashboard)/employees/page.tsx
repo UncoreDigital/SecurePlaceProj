@@ -3,6 +3,7 @@ import EmployeesClient from "./Employees.client";
 import { createClient } from "@supabase/supabase-js";
 import { Suspense } from "react";
 import { AdminGuard } from "@/components/AuthGuard";
+import { requireAdminAction, requireAdminPageAccess } from "@/lib/auth-utils";
 import { generateSecurePassword, sendEmployeeWelcomeEmail } from "@/lib/email-service";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { databases as appwriteDatabases, users as appwriteUsers, appwriteConfigured } from "@/lib/appwrite-server";
@@ -142,6 +143,7 @@ async function getFirms(): Promise<FirmOption[]> {
 
 export async function createEmployee(formData: FormData) {
   "use server";
+  await requireAdminAction();
 
   const name = String(formData.get("name") || "").trim();
   const email = String(formData.get("email") || "")
@@ -346,6 +348,7 @@ export async function createEmployee(formData: FormData) {
 
 export async function updateEmployee(formData: FormData) {
   "use server";
+  await requireAdminAction();
 
   const id = String(formData.get("id") || "");
   const name = String(formData.get("name") || "").trim();
@@ -431,6 +434,7 @@ export async function updateEmployee(formData: FormData) {
 
 export async function deleteEmployee(formData: FormData) {
   "use server";
+  await requireAdminAction();
   const id = String(formData.get("id") || "");
   if (!id) return;
 
@@ -514,6 +518,7 @@ async function EmployeesContent({
 }: {
   searchParams: Promise<{ q?: string; firm?: string; location_id?: string }>;
 }) {
+  await requireAdminPageAccess();
   const sp = await searchParams;
   const q = sp?.q ?? "";
   const firmParam = sp?.firm ?? "__ALL__";

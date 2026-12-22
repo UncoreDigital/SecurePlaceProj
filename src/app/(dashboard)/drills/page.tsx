@@ -1,5 +1,6 @@
 import { Eye, SlidersHorizontal, MapPin } from "lucide-react";
 import { Suspense } from "react";
+import { requirePageRoles } from "@/lib/auth-utils";
 import DrillsClient from "./DrillsClient";
 
 const data = [
@@ -122,6 +123,7 @@ function LoadingSpinner() {
 }
 
 async function DrillsContent() {
+  await requirePageRoles(["super_admin", "firm_admin", "location_admin", "employee"]);
   // Simulate async data loading
   await new Promise(resolve => setTimeout(resolve, 100));
   

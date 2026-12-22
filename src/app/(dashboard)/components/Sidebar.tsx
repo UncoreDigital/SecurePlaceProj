@@ -35,6 +35,20 @@ interface NavItem {
   excludePaths?: string[];
 }
 
+const WEBSITE_NAV_ITEM: NavItem = {
+  href: "/website",
+  label: "Website",
+  icon: Images,
+  matchPaths: [
+    "/website/blogs",
+    "/website/podcasts",
+    "/website/workshops",
+    "/website/gallery",
+    "/website/leads",
+    "/website/assessments",
+  ],
+};
+
 const SUPER_ADMIN_ITEMS: NavItem[] = [
   { href: "/super-admin-dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/firm-management", label: "Firms", icon: Building },
@@ -47,23 +61,13 @@ const SUPER_ADMIN_ITEMS: NavItem[] = [
   { href: "/emergencies", label: "Emergencies", icon: Siren },
   { href: "/drills", label: "Drills", icon: Target },
   { href: "/certifications", label: "Certification", icon: BookOpen },
-  // Website CMS. Super admin only — firm and location admins never author
-  // content for the public marketing site. matchPaths keeps this item active
-  // across every screen in the section, not just the overview.
-  {
-    href: "/website",
-    label: "Website",
-    icon: Images,
-    matchPaths: [
-      "/website/blogs",
-      "/website/podcasts",
-      "/website/workshops",
-      "/website/gallery",
-      "/website/leads",
-      "/website/assessments",
-    ],
-  },
+  // Website CMS. Super admin and website admin only — firm and location admins
+  // never author content for the public marketing site. matchPaths keeps this
+  // item active across every screen in the section, not just the overview.
+  WEBSITE_NAV_ITEM,
 ];
+
+const WEBSITE_ADMIN_ITEMS: NavItem[] = [WEBSITE_NAV_ITEM];
 
 const FIRM_ADMIN_ITEMS: NavItem[] = [
   { href: "/firm-admin-dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -88,23 +92,23 @@ const Sidebar = () => {
   const pathname = usePathname();
   const router = useRouter();
   
-  // Get user role synchronously from localStorage for instant display
-  const getUserRole = () => {
-    if (typeof window === 'undefined') return 'super_admin'; // SSR fallback
+  // Get user role synchronously from localStorage (never assume super_admin if unknown)
+  const getUserRole = (): string | null => {
+    if (typeof window === 'undefined') return null;
     
     try {
       const cached = loadUserDetailLocalStorage();
-      return cached?.user?.role || 'super_admin'; // Default to super_admin for instant display
+      return cached?.user?.role || null;
     } catch {
-      return 'super_admin'; // Fallback
+      return null;
     }
   };
 
   // Get initial role immediately (no async)
-  const [userRole, setUserRole] = useState(() => getUserRole());
+  const [userRole, setUserRole] = useState<string | null>(() => getUserRole());
   const { user, logout } = useUser();
 
-  // Update role when real user data loads (but sidebar is already visible)
+  // Update role when real user data loads
   useEffect(() => {
     if (user?.role && user.role !== userRole) {
       setUserRole(user.role);
@@ -112,11 +116,13 @@ const Sidebar = () => {
     }
   }, [user?.role, userRole]);
 
-  // Choose nav items - always returns items for instant display
+  // Choose nav items strictly by resolved role (never fall back to super_admin)
   const navItems = useMemo<NavItem[]>(() => {
+    if (userRole === "website_admin") return WEBSITE_ADMIN_ITEMS;
     if (userRole === "firm_admin") return FIRM_ADMIN_ITEMS;
     if (userRole === "location_admin") return LOCATION_ADMIN_ITEMS;
-    return SUPER_ADMIN_ITEMS; // Default to super admin for instant display
+    if (userRole === "super_admin") return SUPER_ADMIN_ITEMS;
+    return [];
   }, [userRole]);
 
   const toggleSidebar = () => setIsOpen((v) => !v);

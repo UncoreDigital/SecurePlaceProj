@@ -93,40 +93,24 @@ export default function LoginPage() {
       if (!user) throw new Error("No user session found after login.");
 
       // 3) Read role from user_profiles (RLS allows user to read their own profile)
-      let { data: profile, error: profileErr } = await supabase
+      const { data: profile, error: profileErr } = await supabase
         .from("user_profiles")
-        .select("role, firm_id, is_all_location_admin")
+        .select("role, firm_id, is_all_location_admin, is_active")
         .eq("id", user.id)
         .maybeSingle();
 
-      // If profile doesn't exist, create it
-      if (profileErr || !profile) {
-        console.log("Profile not found, creating default profile...");
-        const { error: createErr } = await supabase
-          .from("user_profiles")
-          .insert({
-            id: user.id,
-            email: user.email || "",
-            first_name: user.user_metadata?.first_name || "",
-            last_name: user.user_metadata?.last_name || "",
-            role: "super_admin",
-            is_active: true,
-            last_login_at: new Date().toISOString()
-          });
-        if (createErr) throw createErr;
-        
-        // Re-fetch the profile
-        const { data: newProfile, error: newProfileErr } = await supabase
-          .from("user_profiles")
-          .select("role, firm_id, is_all_location_admin")
-          .eq("id", user.id)
-          .single();
-        
-        if (newProfileErr) throw newProfileErr;
-        profile = newProfile;
+      // Fail closed if profile is missing, errored, or deactivated
+      if (profileErr || !profile?.role) {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error(
+          "Your user profile or role could not be verified. Please contact an administrator."
+        );
       }
 
-      if (!profile?.role) throw new Error("User profile/role not found.");
+      if (profile.is_active === false) {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error("Your account is inactive. Please contact an administrator.");
+      }
 
       // 4) Save user session to localStorage in the expected format
       const userSession = {
@@ -159,6 +143,10 @@ export default function LoginPage() {
       console.log('🔄 Login: Redirecting to dashboard for role:', profile.role);
       if (profile.role === "super_admin") {
         window.location.assign("/super-admin-dashboard");
+        return;
+      }
+      if (profile.role === "website_admin") {
+        window.location.assign("/website");
         return;
       }
       if (profile.role === "firm_admin" || profile.role === "location_admin") {

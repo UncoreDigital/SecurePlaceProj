@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { requireSuperAdminAction } from "@/lib/auth-utils";
 
 /**
  * Firm server actions.
@@ -14,6 +15,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 
 const REVALIDATE_PATH = "/firm-management";
 export async function createFirm(formData: FormData) {
+  await requireSuperAdminAction();
   const supabase = await createServerSupabase();
 
   const name = String(formData.get("name") || "").trim();
@@ -44,6 +46,7 @@ export async function createFirm(formData: FormData) {
 }
 
 export async function updateFirm(formData: FormData) {
+  await requireSuperAdminAction();
   const supabase = await createServerSupabase();
 
   const id = String(formData.get("id") || "");
@@ -84,6 +87,7 @@ export async function updateFirm(formData: FormData) {
 }
 
 export async function deleteFirm(formData: FormData) {
+  await requireSuperAdminAction();
   const supabase = await createServerSupabase();
   const id = String(formData.get("id") || "");
   if (!id) return;

@@ -24,7 +24,9 @@ async function requireSuperAdmin() {
     .eq("id", user.id)
     .single();
 
-  if (me?.role !== "super_admin") redirect("/safety-classes");
+  if (me?.role !== "super_admin") {
+    redirect(me?.role === "website_admin" ? "/website" : "/safety-classes");
+  }
 }
 
 export default async function FormBuilderPage({

@@ -25,7 +25,7 @@ async function requireAdminAccess() {
     .single();
 
   if (!me || !["super_admin", "firm_admin", "location_admin"].includes(me.role)) {
-    redirect("/safety-classes");
+    redirect(me?.role === "website_admin" ? "/website" : "/safety-classes");
   }
 
   // For a (non all-location) location_admin, resolve their assigned location.

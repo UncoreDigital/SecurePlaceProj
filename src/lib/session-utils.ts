@@ -64,6 +64,8 @@ export function redirectToDashboard(user: any) {
   
   if (role === 'super_admin') {
     window.location.href = '/super-admin-dashboard';
+  } else if (role === 'website_admin') {
+    window.location.href = '/website';
   } else if (role === 'firm_admin' || role === 'location_admin') {
     window.location.href = '/firm-admin-dashboard';
   } else {

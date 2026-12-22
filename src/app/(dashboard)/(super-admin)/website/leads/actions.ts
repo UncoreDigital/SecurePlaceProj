@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireWebsiteAccess } from "@/lib/auth-utils";
 import { marketing, describeError } from "../_lib/marketing";
 import { explainWriteError } from "../_lib/marketing";
 import type { ActionResult } from "../_lib/marketing";
@@ -15,6 +16,9 @@ import type { ActionResult } from "../_lib/marketing";
 const REVALIDATE_PATH = "/website/leads";
 
 export async function updateLead(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
 
   const id = String(formData.get("id") || "");
@@ -45,6 +49,9 @@ export async function updateLead(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteLead(formData: FormData): Promise<ActionResult> {
+  const auth = await requireWebsiteAccess();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
   const db = await marketing();
   const id = String(formData.get("id") || "");
   if (!id) return { ok: false, error: "No enquiry was selected." };

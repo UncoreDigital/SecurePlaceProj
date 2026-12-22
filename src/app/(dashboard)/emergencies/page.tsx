@@ -1,5 +1,6 @@
 import { Eye, MapPin, SlidersHorizontal } from "lucide-react";
 import { Suspense } from "react";
+import { requirePageRoles } from "@/lib/auth-utils";
 import EmergenciesClient from "./EmergenciesClient";
 
 const data = [
@@ -134,6 +135,7 @@ function LoadingSpinner() {
 }
 
 async function EmergenciesContent() {
+  await requirePageRoles(["super_admin", "firm_admin", "location_admin", "employee"]);
   // Simulate async data loading
   await new Promise(resolve => setTimeout(resolve, 100));
   

@@ -1,6 +1,7 @@
 import { Query, Models } from "appwrite";
 import { DashboardUI } from "./DashboardUI";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { requireSuperAdminPageAccess } from "@/lib/auth-utils";
 
 // Define interfaces for our data structures
 interface SafetyTraining extends Models.Document {
@@ -193,6 +194,7 @@ async function getDashboardData() {
 
 // The page is now an async Server Component
 export default async function SuperAdminDashboardPage() {
+  await requireSuperAdminPageAccess();
   const { stats, chartData, safetyClasses } = await getDashboardData();
 
   // Note: We can't use the useUser hook on the server.

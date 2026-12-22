@@ -4,6 +4,7 @@ import SafetyClassesClient from "./SafetyClasses.client";
 import { SafetyClass } from "./types";
 import { Suspense } from "react";
 import { AdminGuard } from "@/components/AuthGuard";
+import { requireAdminAction, requireAdminPageAccess } from "@/lib/auth-utils";
 
 // Use dynamic rendering so user context is available
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,7 @@ async function getSafetyClasses(): Promise<SafetyClass[]> {
 // Server action to create a new safety class — returns the new class ID
 export async function createSafetyClass(formData: FormData): Promise<{ id: string }> {
   "use server";
+  await requireAdminAction();
 
   const title = String(formData.get("title") || "").trim();
   const description = String(formData.get("description") || "").trim();
@@ -112,6 +114,7 @@ export async function createSafetyClass(formData: FormData): Promise<{ id: strin
 // Server action to update an existing safety class — returns the class ID
 export async function updateSafetyClass(formData: FormData): Promise<{ id: string }> {
   "use server";
+  await requireAdminAction();
 
   const id = String(formData.get("id") || "").trim();
   const title = String(formData.get("title") || "").trim();
@@ -171,6 +174,7 @@ async function SafetyClassesContent({
 }: {
   searchParams?: Promise<{ category?: string; type?: string }>;
 }) {
+  await requireAdminPageAccess();
   // searchParams is a Promise in Next 15; reading it synchronously threw the
   // sync-dynamic-apis error on every request to this page.
   const sp = await searchParams;

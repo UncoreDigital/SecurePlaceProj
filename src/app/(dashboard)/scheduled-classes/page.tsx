@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import ScheduledClassesClient from "./ScheduledClasses.client";
 import { Suspense } from "react";
 import { AdminGuard } from "@/components/AuthGuard";
+import { requireAdminAction, requireAdminPageAccess } from "@/lib/auth-utils";
 
 // Disable caching for this page - always fetch fresh data from server
 export const dynamic = 'force-dynamic';
@@ -169,6 +170,7 @@ async function getScheduledClasses(): Promise<any[]> {
 // Server action to update scheduled class status
 export async function updateScheduledClassStatus(scheduledClassId: string, newStatus: string) {
   "use server";
+  await requireAdminAction();
 
   try {
     // Use service role key to bypass RLS for admin operations
@@ -213,6 +215,7 @@ export async function updateScheduledClassStatus(scheduledClassId: string, newSt
 // Server action to approve a scheduled class
 export async function approveScheduledClass(scheduledClassId: string) {
   "use server";
+  await requireAdminAction();
 
   try {
     // Use service role key to bypass RLS for admin operations
@@ -257,6 +260,7 @@ export async function approveScheduledClass(scheduledClassId: string) {
 // Server action to cancel a scheduled class
 export async function cancelScheduledClass(scheduledClassId: string) {
   "use server";
+  await requireAdminAction();
 
   try {
     // Use service role key to bypass RLS for admin operations
@@ -312,6 +316,7 @@ async function ScheduledClassesContent({
 }: {
   searchParams?: Promise<{ category?: string; type?: string }>;
 }) {
+  await requireAdminPageAccess();
   const startTime = Date.now();
   console.log('🚀 ScheduledClassesPage: Starting render');
 
