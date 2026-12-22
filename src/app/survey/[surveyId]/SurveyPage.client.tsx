@@ -385,58 +385,6 @@ export default function SurveyPageClient({
               </p>
             )}
           </CardHeader>
-
-          <CardContent className="border-t pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label htmlFor="employee-name" className="text-xs font-medium text-gray-700">
-                Your Name <span className="text-red-500" aria-label="required">*</span>
-              </Label>
-              <Input
-                ref={nameInputRef}
-                id="employee-name"
-                className={`mt-1 ${nameError ? "border-red-400 focus-visible:ring-red-200" : ""
-                  }`}
-                placeholder="Enter your name"
-                value={employeeName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEmployeeName(val);
-                  if (nameError && val.trim()) {
-                    setNameError(null);
-                  }
-                }}
-                maxLength={255}
-              />
-              {nameError && (
-                <p className="text-xs text-red-600 mt-1">{nameError}</p>
-              )}
-            </div>
-            <div>
-              <Label htmlFor="employee-email" className="text-xs font-medium text-gray-700">
-                Work Email <span className="text-red-500" aria-label="required">*</span>
-              </Label>
-              <Input
-                ref={emailInputRef}
-                id="employee-email"
-                type="email"
-                className={`mt-1 ${emailError ? "border-red-400 focus-visible:ring-red-200" : ""
-                  }`}
-                placeholder="you@company.com"
-                value={employeeEmail}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEmployeeEmail(val);
-                  if (emailError && EMAIL_RE.test(val.trim())) {
-                    setEmailError(null);
-                  }
-                }}
-                maxLength={255}
-              />
-              {emailError && (
-                <p className="text-xs text-red-600 mt-1">{emailError}</p>
-              )}
-            </div>
-          </CardContent>
         </Card>
 
         {/* Step-by-Step Pillar Progress Indicator & Current Pillar Heading */}
@@ -534,6 +482,66 @@ export default function SurveyPageClient({
             </CardContent>
           </Card>
         )}
+
+        {/* Employee Details Card */}
+        <Card className="shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base font-semibold text-gray-900">
+              Employee Details
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="employee-name" className="text-xs font-medium text-gray-700">
+                Full Name <span className="text-red-500" aria-label="required">*</span>
+              </Label>
+              <Input
+                ref={nameInputRef}
+                id="employee-name"
+                className={`mt-1 ${nameError ? "border-red-400 focus-visible:ring-red-200" : ""
+                  }`}
+                placeholder="Enter your full name"
+                value={employeeName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEmployeeName(val);
+                  if (nameError && val.trim()) {
+                    setNameError(null);
+                  }
+                }}
+                maxLength={255}
+              />
+              {nameError && (
+                <p className="text-xs text-red-600 mt-1">{nameError}</p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="employee-email" className="text-xs font-medium text-gray-700">
+                Work Email <span className="text-red-500" aria-label="required">*</span>
+              </Label>
+              <Input
+                ref={emailInputRef}
+                id="employee-email"
+                type="email"
+                className={`mt-1 ${emailError ? "border-red-400 focus-visible:ring-red-200" : ""
+                  }`}
+                placeholder="you@company.com"
+                value={employeeEmail}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEmployeeEmail(val);
+                  if (emailError && EMAIL_RE.test(val.trim())) {
+                    setEmailError(null);
+                  }
+                }}
+                maxLength={255}
+              />
+              {emailError && (
+                <p className="text-xs text-red-600 mt-1">{emailError}</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
         {errorMsg && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">

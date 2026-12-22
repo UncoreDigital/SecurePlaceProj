@@ -24,16 +24,25 @@ import {
   ArrowLeft,
   ChartBar,
   Check,
+  ClipboardList,
   Download,
   Eye,
+  FileSpreadsheet,
+  FileText,
   MessageSquare,
   Pencil,
   Search,
+  ShieldAlert,
   Star,
   ThumbsUp,
+  TriangleAlert,
   Users,
 } from "lucide-react";
 import { RATING_LABELS, SurveyQuestionType } from "@/lib/survey-defaults";
+import type {
+  ImprovementPriority,
+  SurveyImprovementPlan,
+} from "@/lib/survey-improvement-plan";
 import type { UserRole } from "@/lib/auth-utils";
 
 interface FirmOption {
@@ -154,11 +163,46 @@ interface SurveyAnalyticsPayload {
   organisationPassed: boolean | null;
   passThreshold: number;
   pillarAverages: PillarAverageSummary[];
+  improvementPlan?: SurveyImprovementPlan;
   overallAvgRating: number | null;
   positiveSatisfactionPercent: number | null;
   yesRatePercent: number | null;
   questionAnalytics: QuestionAnalytic[];
   submissions: SubmissionItem[];
+}
+
+const PRIORITY_STYLES: Record<
+  ImprovementPriority,
+  { badge: string; border: string; bg: string }
+> = {
+  critical: {
+    badge: "bg-red-100 text-red-800 hover:bg-red-100",
+    border: "border-red-200",
+    bg: "bg-red-50/40",
+  },
+  high: {
+    badge: "bg-orange-100 text-orange-800 hover:bg-orange-100",
+    border: "border-orange-200",
+    bg: "bg-orange-50/40",
+  },
+  medium: {
+    badge: "bg-amber-100 text-amber-800 hover:bg-amber-100",
+    border: "border-amber-200",
+    bg: "bg-amber-50/40",
+  },
+  maintain: {
+    badge: "bg-green-100 text-green-800 hover:bg-green-100",
+    border: "border-green-200",
+    bg: "bg-green-50/40",
+  },
+};
+
+function PriorityIcon({ priority }: { priority: ImprovementPriority | null }) {
+  if (priority === "critical") return <ShieldAlert className="h-4 w-4 text-red-600" />;
+  if (priority === "high" || priority === "medium") {
+    return <TriangleAlert className="h-4 w-4 text-amber-600" />;
+  }
+  return <CheckCircle2 className="h-4 w-4 text-green-600" />;
 }
 
 const PAGE_SIZE = 10;
@@ -243,7 +287,7 @@ export default function SurveyAnalyticsClient({
     page * PAGE_SIZE
   );
 
-  const exportUrl = useMemo(() => {
+  const exportQuerySuffix = useMemo(() => {
     const params = new URLSearchParams();
     if (userRole === "super_admin" && selectedFirmId) {
       params.set("firmId", selectedFirmId);
@@ -254,8 +298,15 @@ export default function SurveyAnalyticsClient({
       params.set("locationId", defaultLocationId);
     }
     const qs = params.toString();
-    return `/api/surveys/${surveyId}/export${qs ? `?${qs}` : ""}`;
-  }, [surveyId, userRole, selectedFirmId, defaultFirmId, defaultLocationId]);
+    return qs ? `?${qs}` : "";
+  }, [userRole, selectedFirmId, defaultFirmId, defaultLocationId]);
+
+  const exportUrl = `/api/surveys/${surveyId}/export${exportQuerySuffix}`;
+  const pdfExportUrl = `/api/surveys/${surveyId}/export/pdf${exportQuerySuffix}`;
+  const getEmployeeExcelUrl = (responseId: string) =>
+    `/api/surveys/${surveyId}/responses/${responseId}/export${exportQuerySuffix}`;
+  const getEmployeePdfUrl = (responseId: string) =>
+    `/api/surveys/${surveyId}/responses/${responseId}/pdf${exportQuerySuffix}`;
 
   const backHref =
     userRole === "super_admin"
@@ -344,6 +395,22 @@ export default function SurveyAnalyticsClient({
               <Download className="h-4 w-4 mr-1.5" /> Export Excel
             </Button>
           </a>
+
+          {data ? (
+            <a href={pdfExportUrl}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-brand-blue/30 text-brand-blue hover:bg-blue-50"
+              >
+                <FileText className="h-4 w-4 mr-1.5" /> Download PDF
+              </Button>
+            </a>
+          ) : (
+            <Button variant="outline" size="sm" disabled>
+              <FileText className="h-4 w-4 mr-1.5" /> Download PDF
+            </Button>
+          )}
         </div>
       </div>
 
@@ -502,13 +569,12 @@ export default function SurveyAnalyticsClient({
                     </p>
                   </div>
                   <div
-                    className={`h-10 w-10 rounded-full flex items-center justify-center ${
-                      data.organisationPassed === true
-                        ? "bg-green-50 text-green-600"
-                        : data.organisationPassed === false
-                          ? "bg-red-50 text-red-600"
-                          : "bg-gray-100 text-gray-400"
-                    }`}
+                    className={`h-10 w-10 rounded-full flex items-center justify-center ${data.organisationPassed === true
+                      ? "bg-green-50 text-green-600"
+                      : data.organisationPassed === false
+                        ? "bg-red-50 text-red-600"
+                        : "bg-gray-100 text-gray-400"
+                      }`}
                   >
                     <Check className="h-5 w-5" />
                   </div>
@@ -551,6 +617,218 @@ export default function SurveyAnalyticsClient({
                     </p>
                   </div>
                 ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Company Improvement Plan */}
+          {data.improvementPlan && (
+            <Card className="border-brand-blue/25 shadow-sm">
+              <CardHeader className="pb-3 border-b bg-blue-50/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-5 w-5 text-brand-blue" />
+                    <CardTitle className="text-lg text-brand-blue">
+                      Company Improvement Plan
+                    </CardTitle>
+                  </div>
+
+                  {data.improvementPlan.hasCompletedResponses &&
+                    data.improvementPlan.overallPriority &&
+                    data.improvementPlan.overallPriorityLabel && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          className={
+                            PRIORITY_STYLES[data.improvementPlan.overallPriority]
+                              .badge
+                          }
+                        >
+                          <PriorityIcon
+                            priority={data.improvementPlan.overallPriority}
+                          />
+                          <span className="ml-1.5">
+                            {data.improvementPlan.overallPriorityLabel} Priority
+                          </span>
+                        </Badge>
+                        {data.improvementPlan.overallBandInterpretation && (
+                          <span className="text-xs text-gray-600">
+                            {data.improvementPlan.overallBandInterpretation}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                </div>
+              </CardHeader>
+
+              <CardContent className="pt-5 space-y-5">
+                {!data.improvementPlan.hasCompletedResponses ? (
+                  <div className="rounded-lg border border-dashed bg-gray-50 p-5 text-sm text-gray-600">
+                    <p className="font-medium text-gray-800 mb-1">
+                      Improvement Plan Pending Completed Responses
+                    </p>
+                    <p>
+                      {data.improvementPlan.emptyStateMessage ??
+                        "No completed employee responses are available yet. The Company Improvement Plan will be generated automatically once completed responses are submitted."}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Overall Summary */}
+                    <div
+                      className={`rounded-lg border p-4 space-y-1.5 ${data.improvementPlan.overallPriority
+                        ? `${PRIORITY_STYLES[data.improvementPlan.overallPriority].border} ${PRIORITY_STYLES[data.improvementPlan.overallPriority].bg}`
+                        : "border-gray-200 bg-gray-50"
+                        }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
+                          Overall Summary ({data.improvementPlan.completedResponsesCount}{" "}
+                          completed response
+                          {data.improvementPlan.completedResponsesCount === 1
+                            ? ""
+                            : "s"}
+                          )
+                        </span>
+                        {data.improvementPlan.organisationAverage !== null && (
+                          <span className="text-xs font-semibold text-brand-blue">
+                            Organisation Score:{" "}
+                            {data.improvementPlan.organisationAverage}%
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-gray-800 leading-relaxed">
+                        {data.improvementPlan.overallSummary}
+                      </p>
+                    </div>
+
+                    {/* Pillar-wise Analysis */}
+                    <div className="space-y-4">
+                      {data.improvementPlan.pillars.map((pillar) => {
+                        const style = PRIORITY_STYLES[pillar.priority];
+                        return (
+                          <div
+                            key={pillar.key}
+                            className={`rounded-lg border p-4 space-y-3 bg-white ${style.border}`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-xs text-gray-500">
+                                  Pillar {pillar.pillarNumber} &middot;{" "}
+                                  {pillar.questionCount} question
+                                  {pillar.questionCount === 1 ? "" : "s"}
+                                  {pillar.weightPercent > 0
+                                    ? ` · ${pillar.weightPercent}% weight`
+                                    : ""}
+                                </p>
+                                <h3 className="text-base font-semibold text-gray-900">
+                                  {pillar.title}
+                                </h3>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                {pillar.avgScore !== null && (
+                                  <Badge
+                                    variant="outline"
+                                    className="font-semibold text-brand-blue border-brand-blue/30"
+                                  >
+                                    {pillar.avgScore}%
+                                  </Badge>
+                                )}
+                                <Badge className={style.badge}>
+                                  {pillar.priorityLabel}
+                                </Badge>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-gray-500">
+                              {pillar.bandInterpretation}
+                            </p>
+                            <p className="text-sm text-gray-700 leading-relaxed">
+                              {pillar.summary}
+                            </p>
+
+                            {/* Identified Awareness Gaps */}
+                            {pillar.gaps.length > 0 ? (
+                              <div className="space-y-2 pt-1">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
+                                  Identified Awareness Gaps
+                                </p>
+                                <div className="space-y-2">
+                                  {pillar.gaps.map((gap) => (
+                                    <div
+                                      key={gap.questionId}
+                                      className="rounded-md border bg-gray-50/80 p-3 text-sm space-y-1"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="font-medium text-gray-900">
+                                          Q{gap.questionNumber}. {gap.questionText}
+                                        </span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <Badge
+                                            variant="outline"
+                                            className="text-xs font-medium"
+                                          >
+                                            {gap.avgScore}%
+                                          </Badge>
+                                          <Badge
+                                            className={`text-xs ${PRIORITY_STYLES[gap.priority].badge
+                                              }`}
+                                          >
+                                            {gap.priorityLabel}
+                                          </Badge>
+                                        </div>
+                                      </div>
+                                      <p className="text-xs text-gray-600 leading-relaxed">
+                                        {gap.gapSummary}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="rounded-md border border-green-200 bg-green-50/50 px-3 py-2 text-xs text-green-800">
+                                No question-level awareness gaps below 85% observed in
+                                completed responses.
+                              </div>
+                            )}
+
+                            {/* Recommended Improvement Actions */}
+                            {pillar.recommendedActions.length > 0 && (
+                              <div className="space-y-2 pt-1">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
+                                  Recommended Improvement Actions
+                                </p>
+                                <ul className="space-y-2">
+                                  {pillar.recommendedActions.map((act, aIdx) => (
+                                    <li
+                                      key={`${pillar.key}-act-${aIdx}`}
+                                      className="flex items-start gap-2.5 text-sm text-gray-800 rounded-md border border-gray-100 bg-gray-50/40 p-2.5"
+                                    >
+                                      <Badge
+                                        className={`mt-0.5 shrink-0 text-[11px] ${PRIORITY_STYLES[act.priority].badge
+                                          }`}
+                                      >
+                                        {act.priorityLabel}
+                                      </Badge>
+                                      <div className="leading-relaxed">
+                                        {act.sourceQuestionNumber && (
+                                          <span className="font-medium text-brand-blue mr-1.5">
+                                            [Q{act.sourceQuestionNumber}]
+                                          </span>
+                                        )}
+                                        <span>{act.action}</span>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           )}
@@ -807,14 +1085,36 @@ export default function SurveyAnalyticsClient({
                               {new Date(sub.submittedAt).toLocaleString()}
                             </TableCell>
                             <TableCell className="text-right">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setSelectedSubmission(sub)}
-                              >
-                                <Eye className="h-3.5 w-3.5 mr-1" /> View
-                              </Button>
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setSelectedSubmission(sub)}
+                                >
+                                  <Eye className="h-3.5 w-3.5 mr-1" /> View
+                                </Button>
+                                <a href={getEmployeeExcelUrl(sub.id)}>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    title="Download as Excel"
+                                  >
+                                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1" /> Download as Excel
+                                  </Button>
+                                </a>
+                                <a href={getEmployeePdfUrl(sub.id)}>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    title="Download PDF"
+                                  >
+                                    <FileText className="h-3.5 w-3.5 mr-1" /> Download PDF
+                                  </Button>
+                                </a>
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -861,22 +1161,40 @@ export default function SurveyAnalyticsClient({
       >
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
-              Feedback from {selectedSubmission?.employeeName}
-            </DialogTitle>
-            <p className="text-xs text-gray-500">
-              {selectedSubmission?.firmName}
-              {selectedSubmission?.locationName
-                ? ` — ${selectedSubmission.locationName}`
-                : ""}{" "}
-              &middot;{" "}
-              {selectedSubmission
-                ? new Date(selectedSubmission.submittedAt).toLocaleString()
-                : ""}
-              {selectedSubmission?.employeeEmail
-                ? ` · ${selectedSubmission.employeeEmail}`
-                : ""}
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-2 pr-6">
+              <div>
+                <DialogTitle>
+                  Feedback from {selectedSubmission?.employeeName}
+                </DialogTitle>
+                <p className="text-xs text-gray-500 mt-1">
+                  {selectedSubmission?.firmName}
+                  {selectedSubmission?.locationName
+                    ? ` — ${selectedSubmission.locationName}`
+                    : ""}{" "}
+                  &middot;{" "}
+                  {selectedSubmission
+                    ? new Date(selectedSubmission.submittedAt).toLocaleString()
+                    : ""}
+                  {selectedSubmission?.employeeEmail
+                    ? ` · ${selectedSubmission.employeeEmail}`
+                    : ""}
+                </p>
+              </div>
+              {selectedSubmission && (
+                <div className="flex items-center gap-1.5">
+                  <a href={getEmployeeExcelUrl(selectedSubmission.id)}>
+                    <Button type="button" size="sm" variant="outline">
+                      <FileSpreadsheet className="h-3.5 w-3.5 mr-1" /> Download as Excel
+                    </Button>
+                  </a>
+                  <a href={getEmployeePdfUrl(selectedSubmission.id)}>
+                    <Button type="button" size="sm" variant="outline">
+                      <FileText className="h-3.5 w-3.5 mr-1" /> Download PDF
+                    </Button>
+                  </a>
+                </div>
+              )}
+            </div>
           </DialogHeader>
 
           <div className="space-y-3 pt-2">

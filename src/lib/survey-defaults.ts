@@ -504,12 +504,12 @@ export function buildSuggestedSurveyQuestions(): SurveyQuestionInput[] {
 
     // PILLAR 4: TRAINING & DRILL READINESS (6 questions)
     {
-      question_text: "Have you received CPR and First Aid training by your workplace?",
+      question_text: "Have you received CPR and First Aid training provided by your workplace?",
       question_type: "multiple_choice",
       is_required: true,
       options: [
         "Yes, I've received certified training and regular refreshers.",
-        "Yes, but I haven't received refresher training.",
+        "Yes, but I haven't attended.",
         "Only a few designated employees have received training, as far as I know.",
         "No, I haven't received this training.",
       ],
@@ -521,7 +521,7 @@ export function buildSuggestedSurveyQuestions(): SurveyQuestionInput[] {
       is_required: true,
       options: [
         "Yes, including practical drills.",
-        "Yes, but only classroom or theoretical training.",
+        "Yes, but I haven't attended.",
         "Only designated fire wardens have received training, as far as I know.",
         "No, I haven't received this training.",
       ],
@@ -533,7 +533,7 @@ export function buildSuggestedSurveyQuestions(): SurveyQuestionInput[] {
       is_required: true,
       options: [
         "Yes, and I receive regular refresher sessions.",
-        "Yes, but I haven't attended a refresher.",
+        "No, I haven't attended.",
         "I've only received or seen the POSH policy.",
         "No, I haven't received POSH awareness training.",
       ],
@@ -569,7 +569,7 @@ export function buildSuggestedSurveyQuestions(): SurveyQuestionInput[] {
       is_required: true,
       options: [
         "Yes, including guidance relevant to my work setup.",
-        "Yes, but only basic guidance.",
+        "Yes, but I haven't attended.",
         "I've received written guidelines but no training.",
         "No, I haven't received any guidance.",
       ],

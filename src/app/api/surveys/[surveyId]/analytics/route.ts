@@ -14,6 +14,7 @@ import {
   isValidUuid,
   roundSurveyScore,
 } from "@/lib/survey-defaults";
+import { getOrGenerateSurveyImprovementPlan } from "@/lib/survey-improvement-plan-cache";
 
 // GET /api/surveys/[surveyId]/analytics?firmId=xxx&locationId=yyy
 export async function GET(
@@ -68,6 +69,21 @@ export async function GET(
   }
 
   const supabase = createAdminSupabase();
+
+  if (scopeLocationId && scopeFirmId) {
+    const { data: scopedLoc, error: scopedLocErr } = await supabase
+      .from("locations")
+      .select("id, firm_id")
+      .eq("id", scopeLocationId)
+      .maybeSingle();
+
+    if (scopedLocErr || !scopedLoc || scopedLoc.firm_id !== scopeFirmId) {
+      return NextResponse.json(
+        { error: "Not authorized to access the requested location." },
+        { status: 403 }
+      );
+    }
+  }
 
   const { data: survey, error: surveyErr } = await supabase
     .from("surveys")
@@ -316,11 +332,16 @@ export async function GET(
     };
   });
 
+  const rawAnswersByResponseId = new Map<string, ResponseAnswerRow[]>();
+
   const submissions = allResponses.map((r) => {
+    const respAnswers = r.survey_response_answers ?? [];
+    rawAnswersByResponseId.set(r.id, respAnswers);
+
     const rawAnswersList: SnapshotAnswer[] =
       Array.isArray(r.questions_snapshot) && r.questions_snapshot.length > 0
         ? r.questions_snapshot
-        : (r.survey_response_answers ?? []).map((a) => ({
+        : respAnswers.map((a) => ({
             questionId: a.question_id,
             questionText: a.question_text,
             questionType: a.question_type,
@@ -358,7 +379,7 @@ export async function GET(
 
     const { isComplete, pillarScores, overallScore } = evaluateEmployeePillarScores(
       questions,
-      r.survey_response_answers ?? []
+      respAnswers
     );
 
     return {
@@ -413,6 +434,30 @@ export async function GET(
   const pillarWeightsConfigured =
     hasRankedScoring && pillarGroups.length === SURVEY_ACTIVE_PILLARS.length;
 
+  const organisationAverage = pillarWeightsConfigured
+    ? orgResult.organisationAverage
+    : null;
+  const organisationPassed = pillarWeightsConfigured ? orgResult.passed : null;
+
+  const improvementPlan = await getOrGenerateSurveyImprovementPlan({
+    supabase,
+    surveyId,
+    scopeFirmId,
+    scopeLocationId,
+    questions,
+    completedSubmissions: completedSubmissions.map((s) => ({
+      id: s.id,
+      submittedAt: s.submittedAt,
+      isComplete: s.isComplete,
+      overallScore: s.overallScore,
+      pillarScores: s.pillarScores,
+      rawAnswers: rawAnswersByResponseId.get(s.id) ?? [],
+    })),
+    organisationAverage,
+    organisationPassed,
+    passThreshold: orgResult.passThreshold,
+  });
+
   const safetyClassRel = survey.safety_classes as
     | { title?: string | null }
     | { title?: string | null }[]
@@ -432,10 +477,11 @@ export async function GET(
     incompleteResponsesCount,
     hasRankedScoring,
     pillarWeightsConfigured,
-    organisationAverage: pillarWeightsConfigured ? orgResult.organisationAverage : null,
-    organisationPassed: pillarWeightsConfigured ? orgResult.passed : null,
+    organisationAverage,
+    organisationPassed,
     passThreshold: orgResult.passThreshold,
     pillarAverages,
+    improvementPlan,
     overallAvgRating:
       totalRatingCount > 0 ? Number((totalRatingSum / totalRatingCount).toFixed(2)) : null,
     positiveSatisfactionPercent:
