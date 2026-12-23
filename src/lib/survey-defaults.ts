@@ -109,6 +109,43 @@ function lcm(a: number, b: number): number {
   return (a / gcd(a, b)) * b;
 }
 
+export interface SurveySnapshotAnswerInput {
+  questionId?: string | null;
+  questionText?: string | null;
+  questionType?: string | null;
+  options?: unknown;
+  ratingValue?: number | null;
+  selectedOption?: string | null;
+  textAnswer?: string | null;
+  answerScore?: number | null;
+}
+
+function normalizeOptionText(value: string): string {
+  return value
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function parseOptionsArray(options: unknown): string[] | null {
+  if (Array.isArray(options)) {
+    return options.filter((o): o is string => typeof o === "string");
+  }
+  if (typeof options === "string") {
+    try {
+      const parsed = JSON.parse(options);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((o): o is string => typeof o === "string");
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
  * Derives the 100 / 75 / 50 / 25 score for a ranked 4-option multiple-choice
  * question based on the selected option's 0-based rank in `options`.
@@ -120,13 +157,76 @@ export function getRankedOptionScore(
   if (!selectedOption || typeof selectedOption !== "string") return null;
   const trimmedSelected = selectedOption.trim();
   if (!trimmedSelected) return null;
-  if (!Array.isArray(options) || options.length !== 4) return null;
 
-  const idx = options.findIndex(
-    (opt) => typeof opt === "string" && opt.trim() === trimmedSelected
-  );
+  const optionList = parseOptionsArray(options);
+  if (!optionList || optionList.length !== 4) return null;
+
+  let idx = optionList.findIndex((opt) => opt.trim() === trimmedSelected);
+  if (idx < 0) {
+    const normalizedSelected = normalizeOptionText(trimmedSelected);
+    idx = optionList.findIndex(
+      (opt) => normalizeOptionText(opt) === normalizedSelected
+    );
+  }
   if (idx < 0 || idx >= SURVEY_OPTION_RANK_SCORES.length) return null;
   return SURVEY_OPTION_RANK_SCORES[idx];
+}
+
+export function findMatchingSnapshotItem(
+  question: { id: string; question_text: string; question_type: string },
+  questionsSnapshot?: readonly SurveySnapshotAnswerInput[] | null
+): SurveySnapshotAnswerInput | undefined {
+  if (!Array.isArray(questionsSnapshot) || questionsSnapshot.length === 0) {
+    return undefined;
+  }
+  return (
+    questionsSnapshot.find((s) => s.questionId && s.questionId === question.id) ??
+    questionsSnapshot.find(
+      (s) =>
+        s.questionText === question.question_text &&
+        (!s.questionType || s.questionType === question.question_type)
+    )
+  );
+}
+
+/**
+ * Resolves the 100 / 75 / 50 / 25 score for a multiple-choice answer by preferring
+ * the frozen option ordering/score in `questions_snapshot` (preserving historical
+ * submissions when question wording is later edited) before falling back to the
+ * current question's options.
+ */
+export function resolveMultipleChoiceAnswerScore(params: {
+  question: {
+    id: string;
+    question_text: string;
+    question_type: string;
+    options?: unknown;
+  };
+  selectedOption: string | null | undefined;
+  snapshotItem?: SurveySnapshotAnswerInput | null;
+}): number | null {
+  const { question, selectedOption, snapshotItem } = params;
+  if (!selectedOption || typeof selectedOption !== "string" || !selectedOption.trim()) {
+    return null;
+  }
+
+  if (snapshotItem && snapshotItem.options !== undefined && snapshotItem.options !== null) {
+    const snapPts = getRankedOptionScore(snapshotItem.options, selectedOption);
+    if (snapPts !== null) return snapPts;
+  }
+
+  if (
+    snapshotItem &&
+    typeof snapshotItem.answerScore === "number" &&
+    (SURVEY_OPTION_RANK_SCORES as readonly number[]).includes(snapshotItem.answerScore) &&
+    (!snapshotItem.selectedOption ||
+      normalizeOptionText(snapshotItem.selectedOption) ===
+        normalizeOptionText(selectedOption))
+  ) {
+    return snapshotItem.answerScore;
+  }
+
+  return getRankedOptionScore(question.options, selectedOption);
 }
 
 export interface SurveyPillarGroup<T> {
@@ -203,7 +303,8 @@ export function evaluateEmployeePillarScores(
     rating_value?: number | null;
     selected_option?: string | null;
     text_answer?: string | null;
-  }[]
+  }[],
+  questionsSnapshot?: readonly SurveySnapshotAnswerInput[] | null
 ): {
   isComplete: boolean;
   pillarScores: EmployeePillarScore[];
@@ -268,7 +369,11 @@ export function evaluateEmployeePillarScores(
 
       if (q.question_type === "multiple_choice") {
         if (ans.selected_option?.trim()) answeredCount++;
-        const pts = getRankedOptionScore(q.options, ans.selected_option);
+        const pts = resolveMultipleChoiceAnswerScore({
+          question: q,
+          selectedOption: ans.selected_option,
+          snapshotItem: findMatchingSnapshotItem(q, questionsSnapshot),
+        });
         if (pts !== null) {
           scoreSum += pts;
           scoredCount++;

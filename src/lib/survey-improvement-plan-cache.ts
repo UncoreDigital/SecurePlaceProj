@@ -6,6 +6,7 @@ import {
   SurveyImprovementPlan,
   generateSurveyImprovementPlan,
 } from "@/lib/survey-improvement-plan";
+import { SURVEY_PASS_THRESHOLD } from "@/lib/survey-defaults";
 
 interface MemoryCacheEntry {
   fingerprint: string;
@@ -65,7 +66,8 @@ export function computeImprovementPlanFingerprint(params: {
   return createHash("sha256")
     .update(
       JSON.stringify({
-        v: 1,
+        v: 3,
+        passThreshold: SURVEY_PASS_THRESHOLD,
         surveyId: params.surveyId,
         scopeKey: params.scopeKey,
         organisationAverage: params.organisationAverage,

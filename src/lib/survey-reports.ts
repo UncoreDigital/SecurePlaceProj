@@ -6,16 +6,21 @@ import { autoTable } from "jspdf-autotable";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SURVEY_ACTIVE_PILLARS,
+  SURVEY_OPTION_RANK_SCORES,
+  SURVEY_PASS_THRESHOLD,
   evaluateEmployeePillarScores,
   evaluateOrganisationSurveyResult,
-  getRankedOptionScore,
+  findMatchingSnapshotItem,
   groupSurveyQuestionsByPillar,
   isValidUuid,
+  resolveMultipleChoiceAnswerScore,
   roundSurveyScore,
   type EmployeePillarScore,
+  type SurveySnapshotAnswerInput,
 } from "@/lib/survey-defaults";
 import type { UserProfileRecord, UserRole } from "@/lib/auth-utils";
 import {
+  buildConciseImprovementAction,
   getMaintainRecommendation,
   resolveQuestionGuidance,
   type PillarImprovementPlan,
@@ -29,10 +34,7 @@ const PDF_ORANGE: [number, number, number] = [255, 95, 21]; // #ff5f15
 
 export function getEmployeePillarPerformanceLabel(score: number | null): string {
   if (score === null || Number.isNaN(score)) return "—";
-  if (score < 50) return "Needs Severe Improvement";
-  if (score < 70) return "Needs Improvement";
-  if (score < 85) return "Good – Room for Improvement";
-  return "Maintain";
+  return score < SURVEY_PASS_THRESHOLD ? "Needs Improvement" : "Maintain";
 }
 
 interface LoadedPngAsset {
@@ -49,8 +51,8 @@ function loadSecurePlaceLogo(): LoadedPngAsset | null {
   if (cachedLogoAsset !== undefined) return cachedLogoAsset;
 
   const candidates = [
-    path.join(process.cwd(), "public", "assets", "logo.png"),
     path.join(process.cwd(), "public", "images", "logo.png"),
+    path.join(process.cwd(), "public", "assets", "logo.png"),
   ];
 
   for (const candidate of candidates) {
@@ -137,14 +139,28 @@ function consolidatePillarImprovementSummary(pillar: PillarImprovementPlan): {
   overallRecommendedAction: string;
 } {
   if (pillar.gaps.length === 0) {
+    if (pillar.avgScore !== null && pillar.avgScore < SURVEY_PASS_THRESHOLD) {
+      return {
+        overallGapSummary: `Below ${SURVEY_PASS_THRESHOLD}% benchmark (${pillar.avgScore}% score): targeted reinforcement needed.`,
+        overallRecommendedAction: buildConciseImprovementAction({
+          topics: [],
+          pillarTitle: pillar.title,
+        }),
+      };
+    }
+
     return {
       overallGapSummary:
         pillar.avgScore !== null
-          ? `No significant identified gap (${pillar.avgScore}% overall awareness score across completed responses).`
-          : "No significant identified gap observed from completed responses.",
+          ? `Meets ${SURVEY_PASS_THRESHOLD}% benchmark (${pillar.avgScore}% score); no significant gaps.`
+          : "No significant gaps identified from completed responses.",
       overallRecommendedAction:
         pillar.recommendedActions[0]?.action ??
-        `Maintain current readiness in ${pillar.title} through periodic briefings and scheduled refreshers.`,
+        getMaintainRecommendation(
+          pillar.key,
+          pillar.title,
+          pillar.avgScore ?? SURVEY_PASS_THRESHOLD
+        ),
     };
   }
 
@@ -155,18 +171,17 @@ function consolidatePillarImprovementSummary(pillar: PillarImprovementPlan): {
   );
   const lowestScore = Math.min(...pillar.gaps.map((g) => g.avgScore));
   const gapWord = pillar.gaps.length === 1 ? "question" : "questions";
+  const listedThemes = uniqueThemes.slice(0, 3);
 
-  const overallGapSummary = `Across ${pillar.gaps.length} of ${pillar.questionCount} ${gapWord} scoring below 85% (lowest at ${lowestScore}%), key employee awareness gaps relate to ${joinHumanList(
-    uniqueThemes
+  const overallGapSummary = `${pillar.gaps.length} of ${pillar.questionCount} ${gapWord} below ${SURVEY_PASS_THRESHOLD}% (lowest ${lowestScore}%): ${joinHumanList(
+    listedThemes
   )}.`;
 
-  const uniqueActions = Array.from(
-    new Set(pillar.recommendedActions.map((a) => a.action.trim()).filter(Boolean))
-  );
-  const overallRecommendedAction =
-    uniqueActions.length > 0
-      ? uniqueActions.join(" ")
-      : `Implement targeted communications, refresher training, and follow-up checks to address awareness gaps in ${pillar.title}.`;
+  const overallRecommendedAction = buildConciseImprovementAction({
+    topics: uniqueThemes,
+    singleAction: pillar.gaps[0]?.recommendedAction,
+    pillarTitle: pillar.title,
+  });
 
   return { overallGapSummary, overallRecommendedAction };
 }
@@ -371,6 +386,7 @@ export interface ReportResponseRow {
   firm_id: string;
   location_id: string | null;
   submitted_at: string | null;
+  questions_snapshot?: SurveySnapshotAnswerInput[] | null;
   firms: { name?: string | null } | { name?: string | null }[] | null;
   locations: { name?: string | null } | { name?: string | null }[] | null;
   survey_response_answers: ReportAnswerRow[] | null;
@@ -456,7 +472,7 @@ export async function loadSurveyReportBundle(params: {
   let respQuery = supabase
     .from("survey_responses")
     .select(
-      `id, employee_name, employee_email, firm_id, location_id, submitted_at,
+      `id, employee_name, employee_email, firm_id, location_id, submitted_at, questions_snapshot,
        firms:firm_id ( name ),
        locations:location_id ( name ),
        survey_response_answers ( question_id, question_text, question_type, rating_value, selected_option, text_answer )`
@@ -487,7 +503,8 @@ export async function loadSurveyReportBundle(params: {
   const evaluatedResponses = allResponses.map((r) => {
     const evalResult = evaluateEmployeePillarScores(
       questions,
-      r.survey_response_answers ?? []
+      r.survey_response_answers ?? [],
+      r.questions_snapshot ?? null
     );
     return { row: r, ...evalResult };
   });
@@ -544,6 +561,7 @@ export async function loadSurveyReportBundle(params: {
       overallScore: item.overallScore,
       pillarScores: item.pillarScores,
       rawAnswers: item.row.survey_response_answers ?? [],
+      questionsSnapshot: item.row.questions_snapshot ?? null,
     })),
     organisationAverage,
     organisationPassed,
@@ -551,17 +569,26 @@ export async function loadSurveyReportBundle(params: {
   });
 
   const questionSummaries: QuestionSummaryRow[] = questions.map((q, idx) => {
-    const matched = allResponses
-      .map((r) =>
-        (r.survey_response_answers ?? []).find(
+    const matchedEntries = allResponses
+      .map((r) => {
+        const ans = (r.survey_response_answers ?? []).find(
           (a) =>
             a.question_id === q.id ||
             (a.question_id === null &&
               a.question_text === q.question_text &&
               a.question_type === q.question_type)
-        )
-      )
-      .filter((a): a is ReportAnswerRow => Boolean(a));
+        );
+        return ans ? { ans, snapshot: r.questions_snapshot ?? null } : null;
+      })
+      .filter(
+        (
+          entry
+        ): entry is {
+          ans: ReportAnswerRow;
+          snapshot: SurveySnapshotAnswerInput[] | null;
+        } => Boolean(entry)
+      );
+    const matched = matchedEntries.map((e) => e.ans);
 
     if (q.question_type === "rating") {
       const vals = matched
@@ -591,12 +618,19 @@ export async function loadSurveyReportBundle(params: {
           : Array.isArray(q.options)
             ? (q.options as string[])
             : [];
-      const answered = matched.filter((a) => Boolean(a.selected_option?.trim()));
+      const answeredEntries = matchedEntries.filter((e) =>
+        Boolean(e.ans.selected_option?.trim())
+      );
+      const answered = answeredEntries.map((e) => e.ans);
       let scoreSum = 0;
       let scoredCount = 0;
       if (q.question_type === "multiple_choice") {
-        for (const a of answered) {
-          const pts = getRankedOptionScore(opts, a.selected_option);
+        for (const entry of answeredEntries) {
+          const pts = resolveMultipleChoiceAnswerScore({
+            question: q,
+            selectedOption: entry.ans.selected_option,
+            snapshotItem: findMatchingSnapshotItem(q, entry.snapshot),
+          });
           if (pts !== null) {
             scoreSum += pts;
             scoredCount++;
@@ -609,7 +643,22 @@ export async function loadSurveyReportBundle(params: {
       let topLine = "No responses yet";
       if (answered.length > 0) {
         const optionLines = opts.map((opt, optIdx) => {
-          const c = answered.filter((a) => a.selected_option === opt).length;
+          const rankScore =
+            q.question_type === "multiple_choice" && opts.length === 4
+              ? SURVEY_OPTION_RANK_SCORES[optIdx]
+              : null;
+          const c = answeredEntries.filter((entry) => {
+            if (entry.ans.selected_option === opt) return true;
+            if (rankScore !== null) {
+              const pts = resolveMultipleChoiceAnswerScore({
+                question: q,
+                selectedOption: entry.ans.selected_option,
+                snapshotItem: findMatchingSnapshotItem(q, entry.snapshot),
+              });
+              return pts === rankScore;
+            }
+            return false;
+          }).length;
           const pct = Math.round((c / answered.length) * 100);
           const respWord = c === 1 ? "response" : "responses";
           return `Option ${optIdx + 1}: ${opt} - ${c} ${respWord} (${pct}%)`;
@@ -835,7 +884,14 @@ export async function buildSurveyExcelBuffer(
       if (ans.selected_option) {
         const pts =
           q.question_type === "multiple_choice"
-            ? getRankedOptionScore(q.options, ans.selected_option)
+            ? resolveMultipleChoiceAnswerScore({
+                question: q,
+                selectedOption: ans.selected_option,
+                snapshotItem: findMatchingSnapshotItem(
+                  q,
+                  r.questions_snapshot ?? null
+                ),
+              })
             : null;
         const formatted =
           pts !== null ? `${ans.selected_option} (${pts} pts)` : String(ans.selected_option);
@@ -1113,9 +1169,9 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
   // Overall Survey Score Callout
   const passText =
     bundle.organisationPassed === true
-      ? `PASS (>=${bundle.orgResult.passThreshold}%)`
+      ? `Pass (>=${bundle.orgResult.passThreshold}%)`
       : bundle.organisationPassed === false
-        ? `NOT PASSED (${bundle.orgResult.passThreshold} or above required)`
+        ? `Does Not Pass (Below ${bundle.orgResult.passThreshold}%)`
         : "Not Applicable / No Completed Responses";
   const orgScoreDisplay =
     bundle.organisationAverage !== null ? `${bundle.organisationAverage}%` : "—";
@@ -1175,7 +1231,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
 
   // Pillar-wise Performance
   if (bundle.pillarAverages.length > 0) {
-    y = ensurePdfSpace(doc, y, 30);
+    y = ensurePdfSpace(doc, y, 36);
     y = drawPdfSectionHeading(
       doc,
       y,
@@ -1189,18 +1245,32 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.8, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.8,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       alternateRowStyles: { fillColor: [247, 249, 252] },
       styles: {
         fontSize: 8.5,
         cellPadding: 2.6,
+        overflow: "linebreak",
+        valign: "top",
         lineColor: [222, 228, 238],
         textColor: [30, 41, 59],
       },
       columnStyles: {
+        1: { halign: "center" },
+        2: { halign: "center" },
+        3: { halign: "center" },
         4: { halign: "center", fontStyle: "bold" },
       },
       didParseCell(data) {
+        if (data.section === "head" && data.column.index >= 1) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 4) {
           data.cell.styles.textColor = PDF_ORANGE;
         }
@@ -1218,7 +1288,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
   }
 
   // Question-wise Results & Response Summaries
-  y = ensurePdfSpace(doc, y, 30);
+  y = ensurePdfSpace(doc, y, 36);
   y = drawPdfSectionHeading(
     doc,
     y,
@@ -1239,23 +1309,40 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.5,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       alternateRowStyles: { fillColor: [247, 249, 252] },
       styles: {
         fontSize: 8,
-        cellPadding: 2.8,
+        cellPadding: 2.6,
         overflow: "linebreak",
+        valign: "top",
         lineColor: [222, 228, 238],
         textColor: [30, 41, 59],
       },
+      tableWidth: contentWidth,
       columnStyles: {
-        0: { cellWidth: 10, fontStyle: "bold", textColor: PDF_NAVY },
-        1: { cellWidth: 28 },
-        2: { cellWidth: 48 },
-        3: { cellWidth: 18, halign: "center", fontStyle: "bold" },
-        4: { cellWidth: contentWidth - 104 },
+        0: {
+          cellWidth: 20,
+          minCellWidth: 20,
+          halign: "center",
+          fontStyle: "bold",
+          textColor: PDF_NAVY,
+        },
+        1: { cellWidth: 26 },
+        2: { cellWidth: 44 },
+        3: { cellWidth: 22, minCellWidth: 22, halign: "center", fontStyle: "bold" },
+        4: { cellWidth: contentWidth - 112 },
       },
       didParseCell(data) {
+        if (data.section === "head" && (data.column.index === 0 || data.column.index === 3)) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 3) {
           data.cell.styles.textColor = PDF_ORANGE;
         }
@@ -1281,7 +1368,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
   }
 
   // Company Improvement Plan Section (Consolidated Pillar-Wise Summary)
-  y = ensurePdfSpace(doc, y, 32);
+  y = ensurePdfSpace(doc, y, 36);
   y = drawPdfSectionHeading(doc, y, "3. Company Improvement Plan", 44);
 
   const plan = bundle.improvementPlan;
@@ -1303,7 +1390,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
     doc.setTextColor(...PDF_NAVY);
     doc.text(
       toPdfSafeText(
-        `Overall Priority: ${plan.overallPriorityLabel ?? "—"} (${
+        `Overall Status: ${plan.overallPriorityLabel ?? "—"} (${
           plan.overallBandInterpretation ?? ""
         })`
       ),
@@ -1333,21 +1420,31 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "grid",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.5,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       styles: {
         fontSize: 8,
         cellPadding: 2.8,
         overflow: "linebreak",
+        valign: "top",
         lineColor: [222, 228, 238],
         textColor: [30, 41, 59],
       },
       columnStyles: {
         0: { cellWidth: 34, fontStyle: "bold", textColor: PDF_NAVY },
-        1: { cellWidth: 24, halign: "center", fontStyle: "bold" },
-        2: { cellWidth: 58 },
-        3: { cellWidth: contentWidth - 116 },
+        1: { cellWidth: 26, halign: "center", fontStyle: "bold" },
+        2: { cellWidth: 54 },
+        3: { cellWidth: contentWidth - 114 },
       },
       didParseCell(data) {
+        if (data.section === "head" && data.column.index === 1) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 1) {
           data.cell.styles.textColor = PDF_ORANGE;
         }
@@ -1355,7 +1452,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       head: [
         [
           "Pillar",
-          "Score & Priority",
+          "Score & Status",
           "Overall Gap Summary",
           "Overall Recommended Action",
         ],
@@ -1495,9 +1592,13 @@ export async function loadScopedEmployeeResponseReport(params: {
   });
 
   const respAnswers = ((respRow.survey_response_answers ?? []) as unknown) as ReportAnswerRow[];
+  const snapshotList = Array.isArray(respRow.questions_snapshot)
+    ? (respRow.questions_snapshot as SurveySnapshotAnswerInput[])
+    : null;
   const { isComplete, pillarScores, overallScore } = evaluateEmployeePillarScores(
     questions,
-    respAnswers
+    respAnswers,
+    snapshotList
   );
 
   const typeLabel = (t: string): string => {
@@ -1515,6 +1616,7 @@ export async function loadScopedEmployeeResponseReport(params: {
           a.question_text === q.question_text &&
           a.question_type === q.question_type)
     );
+    const snapItem = findMatchingSnapshotItem(q, snapshotList);
 
     let submittedAnswer = "Not answered";
     let scoreLabel = "—";
@@ -1527,10 +1629,18 @@ export async function loadScopedEmployeeResponseReport(params: {
       } else if (ans.selected_option?.trim()) {
         submittedAnswer = ans.selected_option.trim();
         if (q.question_type === "multiple_choice") {
-          const pts = getRankedOptionScore(q.options, ans.selected_option);
+          const pts = resolveMultipleChoiceAnswerScore({
+            question: q,
+            selectedOption: ans.selected_option,
+            snapshotItem: snapItem,
+          });
           if (pts !== null) {
             scoreLabel = `${pts} pts`;
             numericScore = pts;
+          } else {
+            console.warn(
+              `[survey-reports] Unmatched multiple_choice score for response=${respRow.id} question=${q.id} ("${ans.selected_option}")`
+            );
           }
         } else if (q.question_type === "yes_no") {
           numericScore =
@@ -1703,11 +1813,11 @@ export function buildIndividualEmployeeImprovementPlan(
   }
 
   const weakPillars = [...scoredPillars]
-    .filter((p) => p.avgScore < 85)
+    .filter((p) => p.avgScore < SURVEY_PASS_THRESHOLD)
     .sort((a, b) => a.avgScore - b.avgScore);
 
   const strongPillars = [...scoredPillars]
-    .filter((p) => p.avgScore >= 85)
+    .filter((p) => p.avgScore >= SURVEY_PASS_THRESHOLD)
     .sort((a, b) => b.avgScore - a.avgScore);
 
   if (weakPillars.length === 0) {
@@ -1715,14 +1825,14 @@ export function buildIndividualEmployeeImprovementPlan(
       report.overallScore !== null ? ` (${report.overallScore}% overall)` : "";
     return {
       hasWeakPillars: false,
-      summaryMessage: `Strong performance across all evaluated safety pillars${overallLabel}. No significant improvement gaps were identified; maintain this awareness through regular refreshers and practical drills.`,
+      summaryMessage: `Meets the ${SURVEY_PASS_THRESHOLD}% pass criterion across all evaluated pillars${overallLabel}. Maintain awareness through regular refreshers and drills.`,
       recommendations: strongPillars.map((p, idx) => ({
         pillarKey: p.key,
         pillarTitle: p.title,
         pillarScore: p.avgScore,
         performanceLabel: getEmployeePillarPerformanceLabel(p.avgScore),
         priorityOrder: idx + 1,
-        focusSummary: `Scored ${p.avgScore}% across ${p.title} with strong responses on all evaluated topics.`,
+        focusSummary: `Meets ${SURVEY_PASS_THRESHOLD}% benchmark (${p.avgScore}% score).`,
         recommendation: getMaintainRecommendation(p.key, p.title, p.avgScore),
       })),
     };
@@ -1736,13 +1846,22 @@ export function buildIndividualEmployeeImprovementPlan(
       (q) => q.pillarTitle === pillar.title
     );
 
-    const lowerQuestions = [...pillarQuestions]
-      .filter((q) => typeof q.numericScore === "number" && q.numericScore < 100)
-      .sort(
-        (a, b) =>
-          (a.numericScore ?? 100) - (b.numericScore ?? 100) ||
-          a.questionNumber - b.questionNumber
-      );
+    const strictBelowThreshold = pillarQuestions.filter(
+      (q) =>
+        typeof q.numericScore === "number" &&
+        q.numericScore < SURVEY_PASS_THRESHOLD
+    );
+    const lowerQuestions = (
+      strictBelowThreshold.length > 0
+        ? strictBelowThreshold
+        : pillarQuestions.filter(
+            (q) => typeof q.numericScore === "number" && q.numericScore < 100
+          )
+    ).sort(
+      (a, b) =>
+        (a.numericScore ?? 100) - (b.numericScore ?? 100) ||
+        a.questionNumber - b.questionNumber
+    );
 
     const topWeakQuestions = lowerQuestions.slice(0, 3);
     const guidanceList = topWeakQuestions.map((q) =>
@@ -1753,15 +1872,16 @@ export function buildIndividualEmployeeImprovementPlan(
 
     const focusSummary =
       uniqueIssues.length > 0
-        ? `Scored ${pillar.avgScore}% (${perfLabel}); lower individual responses indicate gaps in ${joinHumanList(
-            uniqueIssues
+        ? `Below ${SURVEY_PASS_THRESHOLD}% (${pillar.avgScore}%): gaps in ${joinHumanList(
+            uniqueIssues.slice(0, 3)
           )}.`
-        : `Scored ${pillar.avgScore}% (${perfLabel}); targeted review is recommended in ${pillar.title}.`;
+        : `Below ${SURVEY_PASS_THRESHOLD}% (${pillar.avgScore}%): review ${pillar.title} guidance.`;
 
-    const recommendation =
-      uniqueActions.length > 0
-        ? uniqueActions.join(" ")
-        : `Review ${pillar.title} guidelines and complete the recommended refresher training for your work area.`;
+    const recommendation = buildConciseImprovementAction({
+      topics: uniqueIssues,
+      singleAction: uniqueActions[0],
+      pillarTitle: pillar.title,
+    });
 
     recommendations.push({
       pillarKey: pillar.key,
@@ -1784,9 +1904,8 @@ export function buildIndividualEmployeeImprovementPlan(
       pillarScore: strongPillars[0].avgScore,
       performanceLabel: "Maintain",
       priorityOrder: recommendations.length + 1,
-      focusSummary: `Strong awareness demonstrated in ${strongNames}.`,
-      recommendation:
-        "Maintain strong readiness in these areas by continuing periodic refresher sessions and safety drills.",
+      focusSummary: `Meets ${SURVEY_PASS_THRESHOLD}% benchmark (${strongNames}).`,
+      recommendation: `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark. Maintain strong readiness with periodic refresher sessions and safety drills.`,
     });
   }
 
@@ -1796,7 +1915,7 @@ export function buildIndividualEmployeeImprovementPlan(
 
   return {
     hasWeakPillars: true,
-    summaryMessage: `Prioritise improvement in ${topWeakNames} based on ${report.employeeName}'s individual survey responses, while maintaining strong practices in higher-scoring pillars.`,
+    summaryMessage: `Prioritise improvement in ${topWeakNames} (below ${SURVEY_PASS_THRESHOLD}%) for ${report.employeeName}, while maintaining pillars at or above ${SURVEY_PASS_THRESHOLD}%.`,
     recommendations,
   };
 }
@@ -1821,13 +1940,20 @@ export function buildEmployeePdfBuffer(
   // Overall Score Highlight Strip (Navy bar with Orange score callout)
   const scoreDisplay =
     report.overallScore !== null ? `${report.overallScore}%` : "—";
+  const passResultText =
+    report.overallScore === null
+      ? "Pending / Incomplete"
+      : report.overallScore >= SURVEY_PASS_THRESHOLD
+        ? `Pass (>=${SURVEY_PASS_THRESHOLD}%)`
+        : `Does Not Pass (Below ${SURVEY_PASS_THRESHOLD}%)`;
+
   y = drawPdfScoreCallout(
     doc,
     y,
     pageWidth,
     contentWidth,
     "OVERALL AWARENESS SCORE",
-    `Status: ${report.statusLabel}`,
+    `Completion: ${report.statusLabel} | Result: ${passResultText}`,
     scoreDisplay
   );
 
@@ -1863,13 +1989,14 @@ export function buildEmployeePdfBuffer(
       ["Submission Date", toPdfSafeText(report.submittedAt)],
       ["Completion Status", report.statusLabel],
       ["Overall Score", scoreDisplay],
+      ["Pass Result", passResultText],
     ],
   });
   y = getLastAutoTableY(doc, y) + 9;
 
-  // Pillar Scores Table (No "Answered Questions" metric; updated Performance labels)
+  // Pillar Scores Table (No "Answered Questions" metric; 70% criterion Performance labels)
   if (report.pillarScores.length > 0) {
-    y = ensurePdfSpace(doc, y, 30);
+    y = ensurePdfSpace(doc, y, 36);
     y = drawPdfSectionHeading(doc, y, "1. Pillar-Wise Scores", 36);
 
     autoTable(doc, {
@@ -1878,12 +2005,19 @@ export function buildEmployeePdfBuffer(
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.8, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.8,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       alternateRowStyles: { fillColor: [247, 249, 252] },
       styles: {
         fontSize: 8.5,
         cellPadding: 2.8,
         overflow: "linebreak",
+        valign: "top",
         lineColor: [222, 228, 238],
         textColor: [30, 41, 59],
       },
@@ -1894,6 +2028,9 @@ export function buildEmployeePdfBuffer(
         3: { cellWidth: 48, halign: "center", fontStyle: "bold" },
       },
       didParseCell(data) {
+        if (data.section === "head" && data.column.index >= 1) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 2) {
           data.cell.styles.textColor = PDF_ORANGE;
         }
@@ -1910,7 +2047,7 @@ export function buildEmployeePdfBuffer(
   }
 
   // Question & Answer Table
-  y = ensurePdfSpace(doc, y, 30);
+  y = ensurePdfSpace(doc, y, 36);
   y = drawPdfSectionHeading(doc, y, "2. Question-by-Question Responses", 46);
 
   if (report.questionItems.length === 0) {
@@ -1926,23 +2063,40 @@ export function buildEmployeePdfBuffer(
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.5,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       alternateRowStyles: { fillColor: [247, 249, 252] },
       styles: {
         fontSize: 8,
         cellPadding: 2.6,
         overflow: "linebreak",
+        valign: "top",
         lineColor: [222, 228, 238],
         textColor: [30, 41, 59],
       },
+      tableWidth: contentWidth,
       columnStyles: {
-        0: { cellWidth: 10, fontStyle: "bold", textColor: PDF_NAVY },
-        1: { cellWidth: 32 },
-        2: { cellWidth: 56 },
-        3: { cellWidth: contentWidth - 116 },
-        4: { cellWidth: 18, halign: "center", fontStyle: "bold" },
+        0: {
+          cellWidth: 20,
+          minCellWidth: 20,
+          halign: "center",
+          fontStyle: "bold",
+          textColor: PDF_NAVY,
+        },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 52 },
+        3: { cellWidth: contentWidth - 120 },
+        4: { cellWidth: 20, minCellWidth: 20, halign: "center", fontStyle: "bold" },
       },
       didParseCell(data) {
+        if (data.section === "head" && (data.column.index === 0 || data.column.index === 4)) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 4) {
           data.cell.styles.textColor = PDF_ORANGE;
         }
@@ -1960,7 +2114,7 @@ export function buildEmployeePdfBuffer(
   }
 
   // Section 3: Individual Improvement Plan (strictly derived from this employee's responses)
-  y = ensurePdfSpace(doc, y, 32);
+  y = ensurePdfSpace(doc, y, 36);
   y = drawPdfSectionHeading(doc, y, "3. Individual Improvement Plan", 44);
 
   const individualPlan = buildIndividualEmployeeImprovementPlan(report);
@@ -1982,21 +2136,31 @@ export function buildEmployeePdfBuffer(
       theme: "grid",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      headStyles: {
+        fillColor: PDF_NAVY,
+        textColor: 255,
+        fontSize: 8.5,
+        fontStyle: "bold",
+        valign: "middle",
+      },
       styles: {
         fontSize: 8,
         cellPadding: 2.8,
         overflow: "linebreak",
+        valign: "top",
         lineColor: [214, 222, 235],
         textColor: [30, 41, 59],
       },
       columnStyles: {
         0: { cellWidth: 16, halign: "center", fontStyle: "bold", textColor: PDF_NAVY },
-        1: { cellWidth: 36, fontStyle: "bold", textColor: PDF_NAVY },
+        1: { cellWidth: 38, fontStyle: "bold", textColor: PDF_NAVY },
         2: { cellWidth: 48 },
-        3: { cellWidth: contentWidth - 100 },
+        3: { cellWidth: contentWidth - 102 },
       },
       didParseCell(data) {
+        if (data.section === "head" && data.column.index === 0) {
+          data.cell.styles.halign = "center";
+        }
         if (data.section === "body" && data.column.index === 0) {
           data.cell.styles.textColor = PDF_ORANGE;
         }

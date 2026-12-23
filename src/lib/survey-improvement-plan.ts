@@ -2,8 +2,10 @@ import {
   EmployeePillarScore,
   SURVEY_ACTIVE_PILLARS,
   SURVEY_PASS_THRESHOLD,
-  getRankedOptionScore,
+  SurveySnapshotAnswerInput,
+  findMatchingSnapshotItem,
   groupSurveyQuestionsByPillar,
+  resolveMultipleChoiceAnswerScore,
   roundSurveyScore,
 } from "@/lib/survey-defaults";
 
@@ -83,6 +85,7 @@ export interface ImprovementPlanSubmissionInput {
   overallScore: number | null;
   pillarScores: EmployeePillarScore[];
   rawAnswers: readonly ImprovementPlanSubmissionAnswerInput[];
+  questionsSnapshot?: readonly SurveySnapshotAnswerInput[] | null;
 }
 
 interface PriorityMeta {
@@ -102,28 +105,21 @@ export function getImprovementPriority(score: number): PriorityMeta {
   if (score < 50) {
     return {
       priority: "critical",
-      label: "Critical",
-      interpretation: "Critical improvement needed (below 50%)",
+      label: "Needs Improvement",
+      interpretation: `Below ${SURVEY_PASS_THRESHOLD}% benchmark; critical focus needed (below 50%)`,
     };
   }
-  if (score < 70) {
+  if (score < SURVEY_PASS_THRESHOLD) {
     return {
       priority: "high",
-      label: "High",
-      interpretation: "Needs improvement (50%–69.99%)",
-    };
-  }
-  if (score < 85) {
-    return {
-      priority: "medium",
-      label: "Moderate",
-      interpretation: "Moderate awareness; improvement recommended (70%–84.99%)",
+      label: "Needs Improvement",
+      interpretation: `Below ${SURVEY_PASS_THRESHOLD}% benchmark; needs improvement (50%–69.99%)`,
     };
   }
   return {
     priority: "maintain",
     label: "Maintain",
-    interpretation: "Strong awareness; maintain and reinforce (85% and above)",
+    interpretation: `Meets ${SURVEY_PASS_THRESHOLD}% benchmark; maintain and reinforce (${SURVEY_PASS_THRESHOLD}% and above)`,
   };
 }
 
@@ -136,129 +132,129 @@ const TOPIC_GUIDANCE_RULES: { keywords: string[]; guidance: QuestionGuidance }[]
   {
     keywords: ["raise a workplace complaint", "workplace complaint"],
     guidance: {
-      issueLabel: "unclear complaint submission channels and escalation steps",
+      issueLabel: "complaint reporting channels and escalation steps",
       action:
-        "Publish clear step-by-step complaint reporting channels (portal link, dedicated email, HR, and committee contacts) across onboarding kits, intranet pages, and visible notice boards.",
+        "Clarify complaint reporting channels and escalation steps across onboarding kits, intranet pages, and workplace notices.",
     },
   },
   {
     keywords: ["emergency assembly point", "assembly point"],
     guidance: {
-      issueLabel: "unfamiliarity with the exact emergency assembly point",
+      issueLabel: "designated emergency assembly points",
       action:
-        "Post updated floor evacuation maps highlighting the designated assembly point, install clear exit route signage, and physically walk employees to the assembly area during drills.",
+        "Post updated evacuation maps marking assembly locations and walk employees through exit routes during drills.",
     },
   },
   {
     keywords: ["emergency contact numbers", "local emergency services"],
     guidance: {
-      issueLabel: "difficulty locating workplace and local emergency contact numbers",
+      issueLabel: "emergency contact numbers",
       action:
-        "Display a standardized emergency contact card (internal safety officers, first aiders, fire, ambulance, and police numbers) at work bays, exits, reception desks, and digital employee directories.",
+        "Display internal safety officer and local emergency contact cards at work bays, exits, and digital directories.",
     },
   },
   {
     keywords: ["trained emergency responders", "emergency responders"],
     guidance: {
-      issueLabel: "low visibility of trained emergency responders on shifts",
+      issueLabel: "trained shift emergency responder availability",
       action:
-        "Maintain and display an up-to-date shift-wise roster of certified fire wardens and first responders with photos and contact details in each work zone, and introduce them during team briefings.",
+        "Publish a current shift-wise roster of trained fire wardens and first responders across every work zone.",
     },
   },
   {
     keywords: ["without revealing your identity", "report anonymously"],
     guidance: {
-      issueLabel: "lack of clarity on how to report concerns anonymously",
+      issueLabel: "anonymous concern reporting mechanisms",
       action:
-        "Communicate the anonymous reporting mechanism clearly, demonstrate how reporter identity is protected, and verify employees can submit concerns without routing through supervisors.",
+        "Communicate anonymous reporting steps clearly and demonstrate how employee confidentiality is protected throughout review.",
     },
   },
   {
     keywords: ["appropriate committee", "without going through your line manager"],
     guidance: {
-      issueLabel: "uncertainty around direct reporting without manager approval",
+      issueLabel: "direct committee reporting rights",
       action:
-        "Explicitly reinforce in staff communications and policy posters that employees may escalate safety or harassment concerns directly to the designated committee without prior line-manager sign-off.",
+        "Reinforce that staff can escalate safety or harassment concerns directly to the committee without manager sign-off.",
     },
   },
   {
     keywords: ["what happens after you submit", "submit a workplace concern"],
     guidance: {
-      issueLabel: "unclear post-reporting follow-up workflow and response timelines",
+      issueLabel: "post-reporting follow-up timelines",
       action:
-        "Document and share a transparent complaint-handling timeline covering acknowledgement SLAs, review stages, confidentiality protections, and expected closure updates.",
+        "Share a transparent complaint-handling timeline covering acknowledgement, investigation steps, confidentiality, and closure updates.",
     },
   },
   {
     keywords: ["actions or improvements taken", "after employees report"],
     guidance: {
-      issueLabel: "limited communication on corrective actions taken after reports",
+      issueLabel: "corrective actions taken after reports",
       action:
-        "Share regular anonymized safety & concern resolution updates (such as quarterly 'You Said, We Did' bulletins) so employees see tangible improvements resulting from reported feedback.",
+        "Share anonymized quarterly updates highlighting workplace improvements implemented from employee safety feedback.",
     },
   },
   {
     keywords: ["within the last 12 months", "completed workplace safety training"],
     guidance: {
-      issueLabel: "gaps in annual workplace safety training completion within 12 months",
+      issueLabel: "annual workplace safety training completion",
       action:
-        "Establish an annual safety training calendar with automated completion tracking by location and enroll all employees overdue beyond 12 months.",
+        "Track annual safety training compliance by location and enroll employees overdue beyond 12 months.",
     },
   },
   {
     keywords: ["role-specific training", "internal committee (icc) members receive"],
     guidance: {
-      issueLabel: "low awareness of manager and ICC role-specific prevention training",
+      issueLabel: "manager and ICC prevention training",
       action:
-        "Deliver mandatory role-specific harassment prevention workshops for managers and ICC members, and communicate those governance responsibilities during company-wide awareness briefings.",
+        "Deliver role-specific prevention training for managers and ICC members and share their mandate with all staff.",
     },
   },
   {
     keywords: ["cpr and first aid", "first aid training"],
     guidance: {
-      issueLabel: "insufficient CPR and First Aid training and refresher coverage",
+      issueLabel: "CPR and First Aid certification coverage",
       action:
-        "Schedule certified CPR and First Aid practical training plus periodic refreshers across all shifts so adequate trained personnel cover every work area.",
+        "Schedule hands-on CPR and First Aid training with periodic refreshers across all shifts and work areas.",
     },
   },
   {
     keywords: ["fire safety", "emergency response training"],
     guidance: {
-      issueLabel: "lack of practical Fire Safety and emergency drill readiness",
+      issueLabel: "practical fire safety and evacuation drills",
       action:
-        "Conduct hands-on Fire Safety and evacuation drills (beyond classroom briefings), test alarm/extinguisher familiarity, and record participation across teams.",
+        "Conduct practical fire evacuation drills and extinguisher briefings beyond classroom sessions, tracking team participation.",
     },
   },
   {
     keywords: ["posh", "prevention of sexual harassment"],
     guidance: {
-      issueLabel: "gaps in interactive POSH awareness and refresher sessions",
+      issueLabel: "interactive POSH awareness sessions",
       action:
-        "Run mandatory interactive POSH awareness and annual refresher sessions for all staff rather than relying solely on circulating written policy PDFs.",
+        "Run mandatory interactive POSH awareness and annual refresher sessions for staff instead of policy circulation alone.",
     },
   },
   {
     keywords: ["role of the internal committee", "how to approach its members"],
     guidance: {
-      issueLabel: "uncertainty on the ICC's role and how to contact its members",
+      issueLabel: "ICC roles and member contact details",
       action:
-        "Prominently display ICC member names, direct email/phone contacts, and their mandate across workplace notice boards, intranet portals, and onboarding sessions.",
+        "Display ICC member names, direct contacts, and complaint scope across workplace boards, intranet, and onboarding.",
     },
   },
   {
     keywords: ["stress management", "mental wellbeing support"],
     guidance: {
-      issueLabel: "low awareness of mental wellbeing and stress support resources",
+      issueLabel: "stress management and wellbeing support",
       action:
-        "Actively promote stress management sessions, confidential counseling/EAP channels, and clear instructions on how employees can access support without stigma.",
+        "Promote stress management sessions and confidential counselling resources with clear access instructions for all staff.",
     },
   },
   {
     keywords: ["ergonomics", "workplace wellness"],
     guidance: {
-      issueLabel: "limited guidance on ergonomics and workstation wellness",
+      issueLabel: "ergonomics and workstation wellness",
       action:
-        "Provide practical workstation ergonomics assessments, setup checklists, and short wellness sessions tailored to employees' daily work environments.",
+        "Provide workstation ergonomics checklists and short wellness briefings tailored to employees' daily work setups.",
     },
   },
 ];
@@ -273,24 +269,52 @@ export function resolveQuestionGuidance(
       return rule.guidance;
     }
   }
+  const cleanTopic = questionText.replace(/\?+$/, "").trim();
   return {
-    issueLabel: `lower employee awareness in ${pillarTitle}`,
-    action: `Review procedures and conduct targeted team briefings covering "${questionText.replace(/\?+$/, "")}" so all employees understand expectations and next steps.`,
+    issueLabel: cleanTopic.length > 48 ? `${pillarTitle.toLowerCase()} awareness` : cleanTopic.toLowerCase(),
+    action: `Address gaps on "${cleanTopic}" through targeted team briefings and clear workplace guidance.`,
   };
+}
+
+export function buildConciseImprovementAction(params: {
+  topics: readonly string[];
+  singleAction?: string;
+  pillarTitle: string;
+}): string {
+  const uniqueTopics = Array.from(
+    new Set(params.topics.map((t) => t.trim().replace(/\.+$/, "")).filter(Boolean))
+  );
+
+  if (uniqueTopics.length === 0) {
+    return `Reinforce ${params.pillarTitle} standards through targeted briefings and follow-up awareness checks.`;
+  }
+
+  if (uniqueTopics.length === 1) {
+    if (params.singleAction?.trim()) {
+      return params.singleAction.trim();
+    }
+    return `Clarify ${uniqueTopics[0]} through targeted team briefings and accessible workplace guidance.`;
+  }
+
+  if (uniqueTopics.length === 2) {
+    return `Clarify ${uniqueTopics[0]}. Reinforce ${uniqueTopics[1]} through regular awareness briefings and refresher checks.`;
+  }
+
+  return `Clarify ${uniqueTopics[0]}. Reinforce ${uniqueTopics[1]} and ${uniqueTopics[2]} through regular awareness sessions.`;
 }
 
 export function getMaintainRecommendation(pillarKey: string, title: string, avgScore: number): string {
   switch (pillarKey) {
     case "emergency":
-      return `Emergency Preparedness scored ${avgScore}% across completed responses. Continue quarterly evacuation drills, keep emergency contact rosters current, and reinforce assembly point briefings for new joiners.`;
+      return `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark (${avgScore}%). Continue quarterly evacuation drills and keep emergency contact rosters current.`;
     case "reporting":
-      return `Speak-up & Reporting scored ${avgScore}% across completed responses. Sustain anonymous channel trust by continuing regular updates on resolved concerns and onboarding reminders on direct reporting rights.`;
+      return `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark (${avgScore}%). Sustain anonymous channel trust with onboarding reminders and resolution updates.`;
     case "response":
-      return `Response & Awareness scored ${avgScore}% across completed responses. Maintain annual training refreshers and keep managers and ICC governance updates part of scheduled briefings.`;
+      return `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark (${avgScore}%). Maintain annual safety refreshers and regular manager-ICC briefings.`;
     case "training":
-      return `Training & Drill Readiness scored ${avgScore}% across completed responses. Maintain certified CPR/First Aid, Fire Safety drills, POSH refreshers, ergonomics, and wellbeing sessions on an ongoing schedule.`;
+      return `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark (${avgScore}%). Sustain scheduled CPR/First Aid, fire drills, POSH, and ergonomics sessions.`;
     default:
-      return `${title} scored ${avgScore}% across completed responses. Continue periodic briefings and refresher checks to sustain strong awareness.`;
+      return `Meets the ${SURVEY_PASS_THRESHOLD}% benchmark (${avgScore}%). Continue periodic briefings and refreshers for ${title}.`;
   }
 }
 
@@ -365,7 +389,11 @@ export function generateSurveyImprovementPlan(params: {
         if (!ans) continue;
 
         if (q.question_type === "multiple_choice") {
-          const pts = getRankedOptionScore(q.options, ans.selected_option);
+          const pts = resolveMultipleChoiceAnswerScore({
+            question: q,
+            selectedOption: ans.selected_option,
+            snapshotItem: findMatchingSnapshotItem(q, sub.questionsSnapshot),
+          });
           if (pts !== null) {
             scoreSum += pts;
             answeredCount++;
@@ -392,8 +420,8 @@ export function generateSurveyImprovementPlan(params: {
       const qAvg = roundSurveyScore(scoreSum / answeredCount);
       scorableQuestionAvgs.push(qAvg);
 
-      // Flag only questions with room for improvement (< 85%) based on actual responses
-      if (qAvg < 85) {
+      // Flag only questions below the official passing criterion (< 70%) based on actual responses
+      if (qAvg < passThreshold) {
         const qPriority = getImprovementPriority(qAvg);
         const guidance = resolveQuestionGuidance(q.question_text, group.title);
         const affectedCount =
@@ -441,15 +469,17 @@ export function generateSurveyImprovementPlan(params: {
 
     let summary: string;
     if (pillarAvgScore === null) {
-      summary = `${group.title} currently contains non-scored open-ended feedback without numeric awareness gaps.`;
+      summary = `${group.title} contains open-ended feedback without numeric scores.`;
+    } else if (questionGaps.length === 0 && pillarAvgScore >= passThreshold) {
+      summary = `${group.title} scored ${pillarAvgScore}% across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, meeting the ${passThreshold}% benchmark.`;
     } else if (questionGaps.length === 0) {
-      summary = `${group.title} achieved ${pillarAvgScore}% across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, indicating strong employee awareness with no critical question-level gaps.`;
+      summary = `${group.title} averaged ${pillarAvgScore}% across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, below the ${passThreshold}% benchmark.`;
     } else {
       const topGapNums = questionGaps
         .slice(0, 3)
         .map((g) => `Q${g.questionNumber} (${g.avgScore}%)`)
         .join(", ");
-      summary = `${group.title} averaged ${pillarAvgScore}% across ${completedCount} completed response${completedCount === 1 ? "" : "s"}. ${questionGaps.length} of ${group.questions.length} question${group.questions.length === 1 ? "" : "s"} scored below 85%, led by ${topGapNums}.`;
+      summary = `${group.title} averaged ${pillarAvgScore}% across ${completedCount} completed response${completedCount === 1 ? "" : "s"}. ${questionGaps.length} of ${group.questions.length} question${group.questions.length === 1 ? "" : "s"} scored below ${passThreshold}%, led by ${topGapNums}.`;
     }
 
     const recommendedActions: PillarRecommendedAction[] =
@@ -515,7 +545,7 @@ export function generateSurveyImprovementPlan(params: {
       : null;
 
   const focusPillars = sortedPillars.filter(
-    (p) => p.avgScore !== null && p.avgScore < 85
+    (p) => p.avgScore !== null && p.avgScore < passThreshold
   );
   const strongestPillar =
     scoredPillars.length > 0 ? scoredPillars[scoredPillars.length - 1] : null;
@@ -524,24 +554,25 @@ export function generateSurveyImprovementPlan(params: {
   let overallSummary: string;
   if (effectiveOverallScore === null) {
     overallSummary = `Analysed ${completedCount} completed employee response${completedCount === 1 ? "" : "s"}. Review individual question responses for qualitative improvement opportunities.`;
-  } else if (focusPillars.length === 0) {
-    overallSummary = `Across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, overall awareness is strong at ${effectiveOverallScore}%. All four safety pillars scored 85% or above; continue periodic refreshers and drills to sustain readiness.`;
+  } else if (focusPillars.length === 0 && params.organisationPassed !== false) {
+    overallSummary = `Across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, overall awareness is ${effectiveOverallScore}%. All four pillars scored ${passThreshold}% or above; maintain readiness with periodic refreshers.`;
   } else {
-    const priorityNames = focusPillars
+    const prioritySource = focusPillars.length > 0 ? focusPillars : scoredPillars;
+    const priorityNames = prioritySource
       .slice(0, 2)
       .map((p) => `${p.title} (${p.avgScore}%)`)
       .join(" and ");
     const passPhrase =
       params.organisationPassed === true
-        ? `meets the organisation passing benchmark (>=${passThreshold}%)`
+        ? `passes the ${passThreshold}% benchmark`
         : params.organisationPassed === false
-          ? `is currently below the organisation passing benchmark (>=${passThreshold}%)`
+          ? `does not pass the ${passThreshold}% benchmark`
           : `reflects current completed responses`;
     const strongestPhrase =
       strongestPillar && strongestPillar.key !== weakestPillar?.key
-        ? ` ${strongestPillar.title} is currently strongest at ${strongestPillar.avgScore}%.`
+        ? ` ${strongestPillar.title} is strongest at ${strongestPillar.avgScore}%.`
         : "";
-    overallSummary = `Across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, the organisation awareness score is ${effectiveOverallScore}%, which ${passPhrase}. Primary improvement focus should target ${priorityNames}.${strongestPhrase}`;
+    overallSummary = `Across ${completedCount} completed response${completedCount === 1 ? "" : "s"}, the organisation awareness score is ${effectiveOverallScore}% (${passPhrase}). Improvement focus should target ${priorityNames}.${strongestPhrase}`;
   }
 
   return {

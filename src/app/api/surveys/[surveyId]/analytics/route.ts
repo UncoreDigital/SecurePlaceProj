@@ -7,11 +7,14 @@ import {
 } from "@/lib/auth-utils";
 import {
   SURVEY_ACTIVE_PILLARS,
+  SURVEY_OPTION_RANK_SCORES,
   evaluateEmployeePillarScores,
   evaluateOrganisationSurveyResult,
+  findMatchingSnapshotItem,
   getRankedOptionScore,
   groupSurveyQuestionsByPillar,
   isValidUuid,
+  resolveMultipleChoiceAnswerScore,
   roundSurveyScore,
 } from "@/lib/survey-defaults";
 import { getOrGenerateSurveyImprovementPlan } from "@/lib/survey-improvement-plan-cache";
@@ -201,6 +204,7 @@ export async function GET(
       employeeName: string;
       firmName: string;
       submittedAt: string;
+      snapshot: SnapshotAnswer[] | null;
     })[] = [];
     for (const r of allResponses) {
       const ans = (r.survey_response_answers ?? []).find(
@@ -216,6 +220,7 @@ export async function GET(
           employeeName: r.employee_name || "Anonymous",
           firmName: extractName(r.firms, "Unknown") ?? "Unknown",
           submittedAt: r.submitted_at,
+          snapshot: r.questions_snapshot ?? null,
         });
       }
     }
@@ -274,7 +279,11 @@ export async function GET(
       let scoredCount = 0;
       if (q.question_type === "multiple_choice") {
         for (const a of answered) {
-          const pts = getRankedOptionScore(baseOptions, a.selected_option);
+          const pts = resolveMultipleChoiceAnswerScore({
+            question: q,
+            selectedOption: a.selected_option,
+            snapshotItem: findMatchingSnapshotItem(q, a.snapshot),
+          });
           if (pts !== null) {
             scoreSum += pts;
             scoredCount++;
@@ -282,8 +291,23 @@ export async function GET(
         }
       }
 
-      const optionStats = baseOptions.map((opt) => {
-        const optCount = answered.filter((a) => a.selected_option === opt).length;
+      const optionStats = baseOptions.map((opt, optIdx) => {
+        const rankScore =
+          q.question_type === "multiple_choice" && baseOptions.length === 4
+            ? SURVEY_OPTION_RANK_SCORES[optIdx]
+            : null;
+        const optCount = answered.filter((a) => {
+          if (a.selected_option === opt) return true;
+          if (rankScore !== null) {
+            const pts = resolveMultipleChoiceAnswerScore({
+              question: q,
+              selectedOption: a.selected_option,
+              snapshotItem: findMatchingSnapshotItem(q, a.snapshot),
+            });
+            return pts === rankScore;
+          }
+          return false;
+        }).length;
         return {
           option: opt,
           count: optCount,
@@ -332,11 +356,17 @@ export async function GET(
     };
   });
 
-  const rawAnswersByResponseId = new Map<string, ResponseAnswerRow[]>();
+  const rawAnswersByResponseId = new Map<
+    string,
+    { answers: ResponseAnswerRow[]; snapshot: SnapshotAnswer[] | null }
+  >();
 
   const submissions = allResponses.map((r) => {
     const respAnswers = r.survey_response_answers ?? [];
-    rawAnswersByResponseId.set(r.id, respAnswers);
+    rawAnswersByResponseId.set(r.id, {
+      answers: respAnswers,
+      snapshot: r.questions_snapshot ?? null,
+    });
 
     const rawAnswersList: SnapshotAnswer[] =
       Array.isArray(r.questions_snapshot) && r.questions_snapshot.length > 0
@@ -379,7 +409,8 @@ export async function GET(
 
     const { isComplete, pillarScores, overallScore } = evaluateEmployeePillarScores(
       questions,
-      respAnswers
+      respAnswers,
+      r.questions_snapshot ?? null
     );
 
     return {
@@ -445,14 +476,18 @@ export async function GET(
     scopeFirmId,
     scopeLocationId,
     questions,
-    completedSubmissions: completedSubmissions.map((s) => ({
-      id: s.id,
-      submittedAt: s.submittedAt,
-      isComplete: s.isComplete,
-      overallScore: s.overallScore,
-      pillarScores: s.pillarScores,
-      rawAnswers: rawAnswersByResponseId.get(s.id) ?? [],
-    })),
+    completedSubmissions: completedSubmissions.map((s) => {
+      const entry = rawAnswersByResponseId.get(s.id);
+      return {
+        id: s.id,
+        submittedAt: s.submittedAt,
+        isComplete: s.isComplete,
+        overallScore: s.overallScore,
+        pillarScores: s.pillarScores,
+        rawAnswers: entry?.answers ?? [],
+        questionsSnapshot: entry?.snapshot ?? null,
+      };
+    }),
     organisationAverage,
     organisationPassed,
     passThreshold: orgResult.passThreshold,
