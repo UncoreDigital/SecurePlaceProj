@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +59,19 @@ function isQuestionAnswered(
     return Boolean(ans?.text?.trim());
   }
   return false;
+}
+
+function BrandLogo() {
+  return (
+    <Image
+      src="/images/LOGO1.png"
+      alt="SecurePlace Logo"
+      width={500}
+      height={200}
+      priority
+      className="w-20 sm:w-24 h-auto object-contain shrink-0"
+    />
+  );
 }
 
 export default function SurveyPageClient({
@@ -277,8 +291,8 @@ export default function SurveyPageClient({
     const firstMissingQuestion = questions.find((q) => allMissing.has(q.id)) ?? null;
     const firstMissingStep = firstMissingQuestion
       ? pillarGroups.findIndex((group) =>
-          group.questions.some((item) => item.question.id === firstMissingQuestion.id)
-        )
+        group.questions.some((item) => item.question.id === firstMissingQuestion.id)
+      )
       : -1;
 
     if (!identity.valid || allMissing.size > 0) {
@@ -336,7 +350,10 @@ export default function SurveyPageClient({
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <Card className="max-w-lg w-full border-t-4 border-t-green-600 shadow-sm">
-          <CardContent className="pt-8 pb-8 text-center space-y-4">
+          <CardContent className="pt-5 pb-8 text-center space-y-4">
+            <div className="flex justify-end">
+              <BrandLogo />
+            </div>
             <div className="mx-auto w-14 h-14 rounded-full bg-green-100 flex items-center justify-center text-green-600">
               <Check className="h-8 w-8" />
             </div>
@@ -361,23 +378,28 @@ export default function SurveyPageClient({
         {/* Survey Header Card */}
         <Card className="border-t-4 border-t-brand-blue shadow-sm">
           <CardHeader className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-              <Badge variant="secondary" className="gap-1 font-normal">
-                <Building2 className="h-3.5 w-3.5 text-brand-blue" />
-                {firm.name}
-              </Badge>
-              {location && (
-                <Badge variant="outline" className="gap-1 font-normal">
-                  <MapPin className="h-3.5 w-3.5 text-brand-blue" />
-                  {location.name}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                <Badge variant="secondary" className="gap-1 font-normal">
+                  <Building2 className="h-3.5 w-3.5 text-brand-blue" />
+                  {firm.name}
                 </Badge>
-              )}
-              {survey.safetyClassTitle && (
-                <Badge variant="outline" className="font-normal">
-                  Session: {survey.safetyClassTitle}
-                </Badge>
-              )}
+                {location && (
+                  <Badge variant="outline" className="gap-1 font-normal">
+                    <MapPin className="h-3.5 w-3.5 text-brand-blue" />
+                    {location.name}
+                  </Badge>
+                )}
+                {survey.safetyClassTitle && (
+                  <Badge variant="outline" className="font-normal">
+                    Session: {survey.safetyClassTitle}
+                  </Badge>
+                )}
+              </div>
+
+              <BrandLogo />
             </div>
+
             <CardTitle className="text-2xl text-brand-blue">{survey.title}</CardTitle>
             {survey.description && (
               <p className="text-sm text-gray-600 whitespace-pre-line leading-relaxed">
