@@ -24,6 +24,7 @@ import {
   ArrowLeft,
   ChartBar,
   Check,
+  ChevronDown,
   ClipboardList,
   Download,
   Eye,
@@ -202,7 +203,7 @@ function PriorityIcon({ priority }: { priority: ImprovementPriority | null }) {
   if (priority === "high" || priority === "medium") {
     return <TriangleAlert className="h-4 w-4 text-amber-600" />;
   }
-  return <CheckCircle2 className="h-4 w-4 text-green-600" />;
+  return <Check className="h-4 w-4 text-green-600" />;
 }
 
 const PAGE_SIZE = 10;
@@ -227,6 +228,7 @@ export default function SurveyAnalyticsClient({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"summary" | "responses">("summary");
+  const [improvementPlanExpanded, setImprovementPlanExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selectedSubmission, setSelectedSubmission] = useState<SubmissionItem | null>(
@@ -549,7 +551,7 @@ export default function SurveyAnalyticsClient({
                 <CardContent className="pt-5 flex items-center justify-between">
                   <div>
                     <p className="text-xs font-medium text-gray-500 uppercase">
-                      Organisation Pass (&gt;{data.passThreshold}%)
+                      Organisation Pass (&gt;={data.passThreshold}%)
                     </p>
                     <div className="mt-1.5">
                       {data.organisationPassed === true ? (
@@ -565,7 +567,7 @@ export default function SurveyAnalyticsClient({
                       )}
                     </div>
                     <p className="text-xs text-gray-500 mt-1">
-                      Passes strictly above {data.passThreshold}%
+                      Passes at {data.passThreshold}% or above
                     </p>
                   </div>
                   <div
@@ -623,57 +625,75 @@ export default function SurveyAnalyticsClient({
 
           {/* Company Improvement Plan */}
           {data.improvementPlan && (
-            <Card className="border-brand-blue/25 shadow-sm">
-              <CardHeader className="pb-3 border-b bg-blue-50/30">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            <Card className="border-brand-blue/25 shadow-sm overflow-hidden">
+              <CardHeader className="p-0 bg-blue-50/30">
+                <button
+                  type="button"
+                  aria-expanded={improvementPlanExpanded}
+                  onClick={() => setImprovementPlanExpanded((prev) => !prev)}
+                  className="w-full px-6 py-4 flex items-center justify-between gap-2 text-left hover:bg-blue-50/60 transition-colors cursor-pointer"
+                >
                   <div className="flex items-center gap-2">
                     <ClipboardList className="h-5 w-5 text-brand-blue" />
                     <CardTitle className="text-lg text-brand-blue">
                       Company Improvement Plan
                     </CardTitle>
                   </div>
-
-                  {data.improvementPlan.hasCompletedResponses &&
-                    data.improvementPlan.overallPriority &&
-                    data.improvementPlan.overallPriorityLabel && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          className={
-                            PRIORITY_STYLES[data.improvementPlan.overallPriority]
-                              .badge
-                          }
-                        >
-                          <PriorityIcon
-                            priority={data.improvementPlan.overallPriority}
-                          />
-                          <span className="ml-1.5">
-                            {data.improvementPlan.overallPriorityLabel} Priority
-                          </span>
-                        </Badge>
-                        {data.improvementPlan.overallBandInterpretation && (
-                          <span className="text-xs text-gray-600">
-                            {data.improvementPlan.overallBandInterpretation}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                </div>
+                  <ChevronDown
+                    className={`h-5 w-5 text-brand-blue shrink-0 transition-transform duration-200 ${
+                      improvementPlanExpanded ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
               </CardHeader>
 
-              <CardContent className="pt-5 space-y-5">
-                {!data.improvementPlan.hasCompletedResponses ? (
-                  <div className="rounded-lg border border-dashed bg-gray-50 p-5 text-sm text-gray-600">
-                    <p className="font-medium text-gray-800 mb-1">
-                      Improvement Plan Pending Completed Responses
-                    </p>
-                    <p>
-                      {data.improvementPlan.emptyStateMessage ??
-                        "No completed employee responses are available yet. The Company Improvement Plan will be generated automatically once completed responses are submitted."}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    {/* Overall Summary */}
+              <div
+                aria-hidden={!improvementPlanExpanded}
+                className={`grid transition-all duration-200 ease-in-out ${
+                  improvementPlanExpanded
+                    ? "grid-rows-[1fr] opacity-100 border-t"
+                    : "grid-rows-[0fr] opacity-0 pointer-events-none"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <CardContent className="pt-5 space-y-5">
+                    {!data.improvementPlan.hasCompletedResponses ? (
+                      <div className="rounded-lg border border-dashed bg-gray-50 p-5 text-sm text-gray-600">
+                        <p className="font-medium text-gray-800 mb-1">
+                          Improvement Plan Pending Completed Responses
+                        </p>
+                        <p>
+                          {data.improvementPlan.emptyStateMessage ??
+                            "No completed employee responses are available yet. The Company Improvement Plan will be generated automatically once completed responses are submitted."}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {data.improvementPlan.overallPriority &&
+                          data.improvementPlan.overallPriorityLabel && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge
+                                className={
+                                  PRIORITY_STYLES[data.improvementPlan.overallPriority]
+                                    .badge
+                                }
+                              >
+                                <PriorityIcon
+                                  priority={data.improvementPlan.overallPriority}
+                                />
+                                <span className="ml-1.5">
+                                  {data.improvementPlan.overallPriorityLabel} Priority
+                                </span>
+                              </Badge>
+                              {data.improvementPlan.overallBandInterpretation && (
+                                <span className="text-xs text-gray-600">
+                                  {data.improvementPlan.overallBandInterpretation}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                        {/* Overall Summary */}
                     <div
                       className={`rounded-lg border p-4 space-y-1.5 ${data.improvementPlan.overallPriority
                         ? `${PRIORITY_STYLES[data.improvementPlan.overallPriority].border} ${PRIORITY_STYLES[data.improvementPlan.overallPriority].bg}`
@@ -829,7 +849,9 @@ export default function SurveyAnalyticsClient({
                     </div>
                   </>
                 )}
-              </CardContent>
+                  </CardContent>
+                </div>
+              </div>
             </Card>
           )}
 

@@ -15,11 +15,25 @@ import {
   type EmployeePillarScore,
 } from "@/lib/survey-defaults";
 import type { UserProfileRecord, UserRole } from "@/lib/auth-utils";
-import type {
-  PillarImprovementPlan,
-  SurveyImprovementPlan,
+import {
+  getMaintainRecommendation,
+  resolveQuestionGuidance,
+  type PillarImprovementPlan,
+  type SurveyImprovementPlan,
 } from "@/lib/survey-improvement-plan";
 import { getOrGenerateSurveyImprovementPlan } from "@/lib/survey-improvement-plan-cache";
+
+// Unified brand palette matching Individual Employee PDF standard
+const PDF_NAVY: [number, number, number] = [0, 29, 73]; // #001d49
+const PDF_ORANGE: [number, number, number] = [255, 95, 21]; // #ff5f15
+
+export function getEmployeePillarPerformanceLabel(score: number | null): string {
+  if (score === null || Number.isNaN(score)) return "—";
+  if (score < 50) return "Needs Severe Improvement";
+  if (score < 70) return "Needs Improvement";
+  if (score < 85) return "Good – Room for Improvement";
+  return "Maintain";
+}
 
 interface LoadedPngAsset {
   base64: string;
@@ -747,7 +761,7 @@ export async function buildSurveyExcelBuffer(
           ? "—"
           : "—",
     ],
-    ["Passing Criterion", `Strictly > ${orgResult.passThreshold}%`],
+    ["Passing Criterion", `>=${orgResult.passThreshold}% (${orgResult.passThreshold} or above)`],
     [
       "Organisation Result",
       bundle.organisationPassed === true
@@ -929,9 +943,9 @@ export async function buildSurveyExcelBuffer(
   return (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
-function applyPdfChrome(
+function applyBrandPdfChrome(
   doc: jsPDF,
-  headerTitle: string,
+  headerSubtitle: string,
   generatedAtLabel: string
 ) {
   const totalPages = doc.getNumberOfPages();
@@ -942,40 +956,127 @@ function applyPdfChrome(
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
 
-    // Top Header Bar
-    doc.setFillColor(244, 247, 252);
-    doc.rect(0, 0, pageWidth, 18, "F");
-    doc.setDrawColor(214, 224, 240);
-    doc.line(14, 18, pageWidth - 14, 18);
+    // Top Header Bar (logo only — no "SecurePlace" text label beside logo)
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, pageWidth, 19, "F");
+    doc.setFillColor(...PDF_NAVY);
+    doc.rect(0, 0, pageWidth, 2.2, "F");
 
-    let textStartX = 14;
     if (logo) {
       const logoH = 12;
       const logoW = logoH * logo.aspectRatio;
-      doc.addImage(logo.dataUri, "PNG", 14, 3, logoW, logoH);
-      textStartX = 14 + logoW + 3;
+      doc.addImage(logo.dataUri, "PNG", 14, 4, logoW, logoH);
     }
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.setTextColor(30, 64, 128);
-    doc.text("SECUREPLACE", textStartX, 11);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
-    doc.setTextColor(90, 100, 118);
-    doc.text(toPdfSafeText(headerTitle), pageWidth - 14, 11, { align: "right" });
+    doc.setTextColor(...PDF_NAVY);
+    doc.text(toPdfSafeText(headerSubtitle), pageWidth - 14, 11.5, { align: "right" });
+
+    // Orange brand separator rule
+    doc.setDrawColor(...PDF_ORANGE);
+    doc.setLineWidth(0.7);
+    doc.line(14, 18.5, pageWidth - 14, 18.5);
+    doc.setLineWidth(0.2);
 
     // Bottom Footer
-    doc.setDrawColor(225, 230, 240);
+    doc.setDrawColor(...PDF_NAVY);
     doc.line(14, pageHeight - 14, pageWidth - 14, pageHeight - 14);
     doc.setFontSize(8);
-    doc.setTextColor(110, 118, 132);
+    doc.setTextColor(...PDF_NAVY);
     doc.text(`Generated: ${toPdfSafeText(generatedAtLabel)}`, 14, pageHeight - 8);
     doc.text(`Page ${p} of ${totalPages}`, pageWidth - 14, pageHeight - 8, {
       align: "right",
     });
   }
+}
+
+function drawPdfTitleBanner(
+  doc: jsPDF,
+  y: number,
+  contentWidth: number,
+  title: string,
+  subtitle?: string | null
+): number {
+  const titleLines = doc.splitTextToSize(
+    toPdfSafeText(title),
+    contentWidth - 6
+  );
+  const subLines = subtitle
+    ? doc.splitTextToSize(toPdfSafeText(subtitle), contentWidth - 6)
+    : [];
+  const blockH =
+    titleLines.length * 6.5 +
+    (subLines.length > 0 ? subLines.length * 4.5 + 2 : 0) +
+    3;
+
+  doc.setFillColor(...PDF_ORANGE);
+  doc.rect(14, y - 4.5, 2, blockH, "F");
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  doc.setTextColor(...PDF_NAVY);
+  doc.text(titleLines, 19, y);
+  let nextY = y + titleLines.length * 6.5 + 1.5;
+
+  if (subLines.length > 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(subLines, 19, nextY);
+    nextY += subLines.length * 4.5 + 2;
+  }
+
+  return nextY + 2;
+}
+
+function drawPdfScoreCallout(
+  doc: jsPDF,
+  y: number,
+  pageWidth: number,
+  contentWidth: number,
+  headingLabel: string,
+  subLabel: string,
+  badgeValue: string
+): number {
+  doc.setFillColor(...PDF_NAVY);
+  doc.roundedRect(14, y, contentWidth, 14, 2, 2, "F");
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(255, 255, 255);
+  doc.text(toPdfSafeText(headingLabel), 19, y + 6);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(219, 228, 243);
+  doc.text(toPdfSafeText(subLabel), 19, y + 10.8);
+
+  doc.setFillColor(...PDF_ORANGE);
+  doc.roundedRect(pageWidth - 48, y + 2, 30, 10, 1.5, 1.5, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(255, 255, 255);
+  doc.text(toPdfSafeText(badgeValue), pageWidth - 33, y + 8.6, { align: "center" });
+
+  return y + 19;
+}
+
+function drawPdfSectionHeading(
+  doc: jsPDF,
+  y: number,
+  headingText: string,
+  underlineWidth = 44
+): number {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(...PDF_NAVY);
+  doc.text(toPdfSafeText(headingText), 14, y);
+  doc.setDrawColor(...PDF_ORANGE);
+  doc.setLineWidth(0.8);
+  doc.line(14, y + 1.8, 14 + underlineWidth, y + 1.8);
+  doc.setLineWidth(0.2);
+  return y + 5.5;
 }
 
 function getLastAutoTableY(doc: jsPDF, fallback: number): number {
@@ -1001,46 +1102,53 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
   const generatedAtLabel = formatDateTime(new Date().toISOString());
 
   let y = 26;
-
-  // Report Title Block
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
-  doc.setTextColor(26, 58, 118);
-  const titleLines = doc.splitTextToSize(
-    toPdfSafeText(`${bundle.survey.title} — Analytics Report`),
-    contentWidth
+  y = drawPdfTitleBanner(
+    doc,
+    y,
+    contentWidth,
+    `${bundle.survey.title} — Analytics Report`,
+    bundle.survey.description
   );
-  doc.text(titleLines, 14, y);
-  y += titleLines.length * 7 + 2;
 
-  if (bundle.survey.description) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
-    doc.setTextColor(80, 88, 102);
-    const descLines = doc.splitTextToSize(
-      toPdfSafeText(bundle.survey.description),
-      contentWidth
-    );
-    doc.text(descLines, 14, y);
-    y += descLines.length * 4.5 + 3;
-  }
-
-  // Metadata Summary Table
+  // Overall Survey Score Callout
   const passText =
     bundle.organisationPassed === true
-      ? `PASS (Strictly > ${bundle.orgResult.passThreshold}%)`
+      ? `PASS (>=${bundle.orgResult.passThreshold}%)`
       : bundle.organisationPassed === false
-        ? `NOT PASSED (Strictly > ${bundle.orgResult.passThreshold}%)`
+        ? `NOT PASSED (${bundle.orgResult.passThreshold} or above required)`
         : "Not Applicable / No Completed Responses";
+  const orgScoreDisplay =
+    bundle.organisationAverage !== null ? `${bundle.organisationAverage}%` : "—";
 
+  y = drawPdfScoreCallout(
+    doc,
+    y,
+    pageWidth,
+    contentWidth,
+    "ORGANISATION SURVEY SCORE",
+    `Pass Status: ${passText}`,
+    orgScoreDisplay
+  );
+
+  // Metadata Summary Table
   autoTable(doc, {
     startY: y,
     margin: { top: 24, bottom: 20, left: 14, right: 14 },
     theme: "grid",
     rowPageBreak: "avoid",
-    styles: { fontSize: 9, cellPadding: 2.5, textColor: [40, 46, 58] },
+    styles: {
+      fontSize: 9,
+      cellPadding: 2.6,
+      lineColor: [214, 222, 235],
+      textColor: [30, 41, 59],
+    },
     columnStyles: {
-      0: { fontStyle: "bold", fillColor: [243, 246, 252], cellWidth: 52 },
+      0: {
+        fontStyle: "bold",
+        fillColor: [242, 245, 250],
+        textColor: PDF_NAVY,
+        cellWidth: 52,
+      },
       1: { cellWidth: contentWidth - 52 },
     },
     body: [
@@ -1058,26 +1166,22 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
           bundle.evaluatedResponses.length - bundle.orgResult.completedCount
         } incomplete excluded)`,
       ],
-      [
-        "Overall Survey Score",
-        bundle.organisationAverage !== null
-          ? `${bundle.organisationAverage}%`
-          : "—",
-      ],
+      ["Overall Survey Score", orgScoreDisplay],
       ["Organisation Pass Status", passText],
       ["Report Generation Date", generatedAtLabel],
     ],
   });
-  y = getLastAutoTableY(doc, y) + 8;
+  y = getLastAutoTableY(doc, y) + 9;
 
   // Pillar-wise Performance
   if (bundle.pillarAverages.length > 0) {
-    y = ensurePdfSpace(doc, y, 28);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.setTextColor(26, 58, 118);
-    doc.text("1. Pillar-Wise Performance (Completed Responses)", 14, y);
-    y += 4;
+    y = ensurePdfSpace(doc, y, 30);
+    y = drawPdfSectionHeading(
+      doc,
+      y,
+      "1. Pillar-Wise Performance (Completed Responses)",
+      54
+    );
 
     autoTable(doc, {
       startY: y,
@@ -1085,8 +1189,22 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: [30, 64, 128], textColor: 255, fontSize: 9 },
-      styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [35, 41, 52] },
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.8, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [247, 249, 252] },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 2.6,
+        lineColor: [222, 228, 238],
+        textColor: [30, 41, 59],
+      },
+      columnStyles: {
+        4: { halign: "center", fontStyle: "bold" },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 4) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
+      },
       head: [["Pillar", "Questions", "Weight", "Completed", "Avg Score"]],
       body: bundle.pillarAverages.map((p) => [
         toPdfSafeText(`Pillar ${p.pillarNumber}: ${p.title}`),
@@ -1096,16 +1214,17 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
         p.avgScore !== null ? `${p.avgScore}%` : "—",
       ]),
     });
-    y = getLastAutoTableY(doc, y) + 8;
+    y = getLastAutoTableY(doc, y) + 9;
   }
 
   // Question-wise Results & Response Summaries
-  y = ensurePdfSpace(doc, y, 28);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(26, 58, 118);
-  doc.text("2. Question-Wise Results & Response Summaries", 14, y);
-  y += 4;
+  y = ensurePdfSpace(doc, y, 30);
+  y = drawPdfSectionHeading(
+    doc,
+    y,
+    "2. Question-Wise Results & Response Summaries",
+    54
+  );
 
   if (bundle.questionSummaries.length === 0) {
     doc.setFont("helvetica", "normal");
@@ -1120,19 +1239,26 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: [30, 64, 128], textColor: 255, fontSize: 8.5 },
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [247, 249, 252] },
       styles: {
         fontSize: 8,
         cellPadding: 2.8,
         overflow: "linebreak",
-        textColor: [35, 41, 52],
+        lineColor: [222, 228, 238],
+        textColor: [30, 41, 59],
       },
       columnStyles: {
-        0: { cellWidth: 10 },
+        0: { cellWidth: 10, fontStyle: "bold", textColor: PDF_NAVY },
         1: { cellWidth: 28 },
         2: { cellWidth: 48 },
-        3: { cellWidth: 18 },
+        3: { cellWidth: 18, halign: "center", fontStyle: "bold" },
         4: { cellWidth: contentWidth - 104 },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 3) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
       },
       head: [["#", "Pillar", "Question", "Score / Avg", "Response Summary"]],
       body: bundle.questionSummaries.map((q) => {
@@ -1151,16 +1277,12 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
         ];
       }),
     });
-    y = getLastAutoTableY(doc, y) + 8;
+    y = getLastAutoTableY(doc, y) + 9;
   }
 
   // Company Improvement Plan Section (Consolidated Pillar-Wise Summary)
-  y = ensurePdfSpace(doc, y, 30);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(26, 58, 118);
-  doc.text("3. Company Improvement Plan", 14, y);
-  y += 5;
+  y = ensurePdfSpace(doc, y, 32);
+  y = drawPdfSectionHeading(doc, y, "3. Company Improvement Plan", 44);
 
   const plan = bundle.improvementPlan;
   if (!plan.hasCompletedResponses) {
@@ -1178,7 +1300,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
   } else {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
-    doc.setTextColor(40, 46, 58);
+    doc.setTextColor(...PDF_NAVY);
     doc.text(
       toPdfSafeText(
         `Overall Priority: ${plan.overallPriorityLabel ?? "—"} (${
@@ -1192,6 +1314,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
+    doc.setTextColor(30, 41, 59);
     const summaryLines = doc.splitTextToSize(
       toPdfSafeText(plan.overallSummary),
       contentWidth
@@ -1210,18 +1333,24 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
       theme: "grid",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: [30, 64, 128], textColor: 255, fontSize: 8.5 },
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
       styles: {
         fontSize: 8,
         cellPadding: 2.8,
         overflow: "linebreak",
-        textColor: [35, 41, 52],
+        lineColor: [222, 228, 238],
+        textColor: [30, 41, 59],
       },
       columnStyles: {
-        0: { cellWidth: 34 },
-        1: { cellWidth: 24 },
+        0: { cellWidth: 34, fontStyle: "bold", textColor: PDF_NAVY },
+        1: { cellWidth: 24, halign: "center", fontStyle: "bold" },
         2: { cellWidth: 58 },
         3: { cellWidth: contentWidth - 116 },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 1) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
       },
       head: [
         [
@@ -1248,7 +1377,7 @@ export function buildSurveyPdfBuffer(bundle: SurveyReportBundle): ArrayBuffer {
     });
   }
 
-  applyPdfChrome(
+  applyBrandPdfChrome(
     doc,
     `${bundle.survey.title} — Survey Analytics Report`,
     generatedAtLabel
@@ -1264,6 +1393,23 @@ export interface EmployeeReportQuestionItem {
   questionTypeLabel: string;
   submittedAnswer: string;
   scoreLabel: string;
+  numericScore: number | null;
+}
+
+export interface IndividualImprovementRecommendation {
+  pillarKey: string;
+  pillarTitle: string;
+  pillarScore: number | null;
+  performanceLabel: string;
+  priorityOrder: number;
+  focusSummary: string;
+  recommendation: string;
+}
+
+export interface IndividualEmployeeImprovementPlan {
+  hasWeakPillars: boolean;
+  summaryMessage: string;
+  recommendations: IndividualImprovementRecommendation[];
 }
 
 export interface EmployeeResponseReportData {
@@ -1372,15 +1518,23 @@ export async function loadScopedEmployeeResponseReport(params: {
 
     let submittedAnswer = "Not answered";
     let scoreLabel = "—";
+    let numericScore: number | null = null;
 
     if (ans) {
       if (q.question_type === "rating" && ans.rating_value !== null) {
         submittedAnswer = `${ans.rating_value} / 5`;
+        numericScore = roundSurveyScore((ans.rating_value / 5) * 100);
       } else if (ans.selected_option?.trim()) {
         submittedAnswer = ans.selected_option.trim();
         if (q.question_type === "multiple_choice") {
           const pts = getRankedOptionScore(q.options, ans.selected_option);
-          if (pts !== null) scoreLabel = `${pts} pts`;
+          if (pts !== null) {
+            scoreLabel = `${pts} pts`;
+            numericScore = pts;
+          }
+        } else if (q.question_type === "yes_no") {
+          numericScore =
+            ans.selected_option.trim().toLowerCase() === "yes" ? 100 : 25;
         }
       } else if (ans.text_answer?.trim()) {
         submittedAnswer = ans.text_answer.trim();
@@ -1394,6 +1548,7 @@ export async function loadScopedEmployeeResponseReport(params: {
       questionTypeLabel: typeLabel(q.question_type),
       submittedAnswer,
       scoreLabel,
+      numericScore,
     };
   });
 
@@ -1527,6 +1682,125 @@ export async function buildEmployeeExcelBuffer(
   return (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
+export function buildIndividualEmployeeImprovementPlan(
+  report: Pick<
+    EmployeeResponseReportData,
+    "employeeName" | "overallScore" | "pillarScores" | "questionItems"
+  >
+): IndividualEmployeeImprovementPlan {
+  const scoredPillars = report.pillarScores.filter(
+    (p): p is EmployeePillarScore & { avgScore: number } =>
+      typeof p.avgScore === "number"
+  );
+
+  if (scoredPillars.length === 0) {
+    return {
+      hasWeakPillars: false,
+      summaryMessage:
+        "No scored safety awareness pillars are available for this submission yet.",
+      recommendations: [],
+    };
+  }
+
+  const weakPillars = [...scoredPillars]
+    .filter((p) => p.avgScore < 85)
+    .sort((a, b) => a.avgScore - b.avgScore);
+
+  const strongPillars = [...scoredPillars]
+    .filter((p) => p.avgScore >= 85)
+    .sort((a, b) => b.avgScore - a.avgScore);
+
+  if (weakPillars.length === 0) {
+    const overallLabel =
+      report.overallScore !== null ? ` (${report.overallScore}% overall)` : "";
+    return {
+      hasWeakPillars: false,
+      summaryMessage: `Strong performance across all evaluated safety pillars${overallLabel}. No significant improvement gaps were identified; maintain this awareness through regular refreshers and practical drills.`,
+      recommendations: strongPillars.map((p, idx) => ({
+        pillarKey: p.key,
+        pillarTitle: p.title,
+        pillarScore: p.avgScore,
+        performanceLabel: getEmployeePillarPerformanceLabel(p.avgScore),
+        priorityOrder: idx + 1,
+        focusSummary: `Scored ${p.avgScore}% across ${p.title} with strong responses on all evaluated topics.`,
+        recommendation: getMaintainRecommendation(p.key, p.title, p.avgScore),
+      })),
+    };
+  }
+
+  const recommendations: IndividualImprovementRecommendation[] = [];
+
+  weakPillars.forEach((pillar, idx) => {
+    const perfLabel = getEmployeePillarPerformanceLabel(pillar.avgScore);
+    const pillarQuestions = report.questionItems.filter(
+      (q) => q.pillarTitle === pillar.title
+    );
+
+    const lowerQuestions = [...pillarQuestions]
+      .filter((q) => typeof q.numericScore === "number" && q.numericScore < 100)
+      .sort(
+        (a, b) =>
+          (a.numericScore ?? 100) - (b.numericScore ?? 100) ||
+          a.questionNumber - b.questionNumber
+      );
+
+    const topWeakQuestions = lowerQuestions.slice(0, 3);
+    const guidanceList = topWeakQuestions.map((q) =>
+      resolveQuestionGuidance(q.questionText, pillar.title)
+    );
+    const uniqueIssues = Array.from(new Set(guidanceList.map((g) => g.issueLabel)));
+    const uniqueActions = Array.from(new Set(guidanceList.map((g) => g.action)));
+
+    const focusSummary =
+      uniqueIssues.length > 0
+        ? `Scored ${pillar.avgScore}% (${perfLabel}); lower individual responses indicate gaps in ${joinHumanList(
+            uniqueIssues
+          )}.`
+        : `Scored ${pillar.avgScore}% (${perfLabel}); targeted review is recommended in ${pillar.title}.`;
+
+    const recommendation =
+      uniqueActions.length > 0
+        ? uniqueActions.join(" ")
+        : `Review ${pillar.title} guidelines and complete the recommended refresher training for your work area.`;
+
+    recommendations.push({
+      pillarKey: pillar.key,
+      pillarTitle: pillar.title,
+      pillarScore: pillar.avgScore,
+      performanceLabel: perfLabel,
+      priorityOrder: idx + 1,
+      focusSummary,
+      recommendation,
+    });
+  });
+
+  if (strongPillars.length > 0) {
+    const strongNames = joinHumanList(
+      strongPillars.map((p) => `${p.title} (${p.avgScore}%)`)
+    );
+    recommendations.push({
+      pillarKey: "strong-maintain",
+      pillarTitle: strongPillars.map((p) => p.title).join(" / "),
+      pillarScore: strongPillars[0].avgScore,
+      performanceLabel: "Maintain",
+      priorityOrder: recommendations.length + 1,
+      focusSummary: `Strong awareness demonstrated in ${strongNames}.`,
+      recommendation:
+        "Maintain strong readiness in these areas by continuing periodic refresher sessions and safety drills.",
+    });
+  }
+
+  const topWeakNames = joinHumanList(
+    weakPillars.slice(0, 2).map((p) => `${p.title} (${p.avgScore}%)`)
+  );
+
+  return {
+    hasWeakPillars: true,
+    summaryMessage: `Prioritise improvement in ${topWeakNames} based on ${report.employeeName}'s individual survey responses, while maintaining strong practices in higher-scoring pillars.`,
+    recommendations,
+  };
+}
+
 export function buildEmployeePdfBuffer(
   report: EmployeeResponseReportData
 ): ArrayBuffer {
@@ -1536,16 +1810,26 @@ export function buildEmployeePdfBuffer(
   const generatedAtLabel = formatDateTime(new Date().toISOString());
 
   let y = 26;
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.setTextColor(26, 58, 118);
-  const titleLines = doc.splitTextToSize(
-    toPdfSafeText(`Employee Survey Report — ${report.employeeName}`),
-    contentWidth
+  y = drawPdfTitleBanner(
+    doc,
+    y,
+    contentWidth,
+    `Employee Survey Report — ${report.employeeName}`,
+    report.surveyTitle
   );
-  doc.text(titleLines, 14, y);
-  y += titleLines.length * 6.5 + 3;
+
+  // Overall Score Highlight Strip (Navy bar with Orange score callout)
+  const scoreDisplay =
+    report.overallScore !== null ? `${report.overallScore}%` : "—";
+  y = drawPdfScoreCallout(
+    doc,
+    y,
+    pageWidth,
+    contentWidth,
+    "OVERALL AWARENESS SCORE",
+    `Status: ${report.statusLabel}`,
+    scoreDisplay
+  );
 
   // Employee & Survey Metadata Table
   autoTable(doc, {
@@ -1553,10 +1837,20 @@ export function buildEmployeePdfBuffer(
     margin: { top: 24, bottom: 20, left: 14, right: 14 },
     theme: "grid",
     rowPageBreak: "avoid",
-    styles: { fontSize: 9, cellPadding: 2.5, textColor: [40, 46, 58] },
+    styles: {
+      fontSize: 9,
+      cellPadding: 2.6,
+      lineColor: [214, 222, 235],
+      textColor: [30, 41, 59],
+    },
     columnStyles: {
-      0: { fontStyle: "bold", fillColor: [243, 246, 252], cellWidth: 48 },
-      1: { cellWidth: contentWidth - 48 },
+      0: {
+        fontStyle: "bold",
+        fillColor: [242, 245, 250],
+        textColor: PDF_NAVY,
+        cellWidth: 46,
+      },
+      1: { cellWidth: contentWidth - 46 },
     },
     body: [
       ["Survey Title", toPdfSafeText(report.surveyTitle)],
@@ -1568,22 +1862,15 @@ export function buildEmployeePdfBuffer(
         : []),
       ["Submission Date", toPdfSafeText(report.submittedAt)],
       ["Completion Status", report.statusLabel],
-      [
-        "Overall Score",
-        report.overallScore !== null ? `${report.overallScore}%` : "—",
-      ],
+      ["Overall Score", scoreDisplay],
     ],
   });
-  y = getLastAutoTableY(doc, y) + 8;
+  y = getLastAutoTableY(doc, y) + 9;
 
-  // Pillar Scores Table
+  // Pillar Scores Table (No "Answered Questions" metric; updated Performance labels)
   if (report.pillarScores.length > 0) {
-    y = ensurePdfSpace(doc, y, 28);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(26, 58, 118);
-    doc.text("Pillar-Wise Scores", 14, y);
-    y += 4;
+    y = ensurePdfSpace(doc, y, 30);
+    y = drawPdfSectionHeading(doc, y, "1. Pillar-Wise Scores", 36);
 
     autoTable(doc, {
       startY: y,
@@ -1591,32 +1878,47 @@ export function buildEmployeePdfBuffer(
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: [30, 64, 128], textColor: 255, fontSize: 8.5 },
-      styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [35, 41, 52] },
-      head: [["Pillar", "Weight", "Answered", "Score"]],
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.8, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [247, 249, 252] },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 2.8,
+        overflow: "linebreak",
+        lineColor: [222, 228, 238],
+        textColor: [30, 41, 59],
+      },
+      columnStyles: {
+        0: { cellWidth: contentWidth - 88 },
+        1: { cellWidth: 20, halign: "center" },
+        2: { cellWidth: 20, halign: "center", fontStyle: "bold", textColor: PDF_NAVY },
+        3: { cellWidth: 48, halign: "center", fontStyle: "bold" },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 2) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
+      },
+      head: [["Pillar", "Weight", "Score", "Performance"]],
       body: report.pillarScores.map((p, idx) => [
         toPdfSafeText(`Pillar ${idx + 1}: ${p.title}`),
         `${p.weightPercent}%`,
-        `${p.answeredCount} / ${p.questionCount}`,
         p.avgScore !== null ? `${p.avgScore}%` : "—",
+        toPdfSafeText(getEmployeePillarPerformanceLabel(p.avgScore)),
       ]),
     });
-    y = getLastAutoTableY(doc, y) + 8;
+    y = getLastAutoTableY(doc, y) + 9;
   }
 
   // Question & Answer Table
-  y = ensurePdfSpace(doc, y, 28);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11.5);
-  doc.setTextColor(26, 58, 118);
-  doc.text("Question-by-Question Responses", 14, y);
-  y += 4;
+  y = ensurePdfSpace(doc, y, 30);
+  y = drawPdfSectionHeading(doc, y, "2. Question-by-Question Responses", 46);
 
   if (report.questionItems.length === 0) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(90, 96, 110);
     doc.text("No questions recorded for this survey.", 14, y + 3);
+    y += 10;
   } else {
     autoTable(doc, {
       startY: y,
@@ -1624,14 +1926,26 @@ export function buildEmployeePdfBuffer(
       theme: "striped",
       showHead: "everyPage",
       rowPageBreak: "avoid",
-      headStyles: { fillColor: [30, 64, 128], textColor: 255, fontSize: 8.5 },
-      styles: { fontSize: 8, cellPadding: 2.4, textColor: [35, 41, 52] },
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [247, 249, 252] },
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.6,
+        overflow: "linebreak",
+        lineColor: [222, 228, 238],
+        textColor: [30, 41, 59],
+      },
       columnStyles: {
-        0: { cellWidth: 10 },
+        0: { cellWidth: 10, fontStyle: "bold", textColor: PDF_NAVY },
         1: { cellWidth: 32 },
-        2: { cellWidth: 58 },
-        3: { cellWidth: contentWidth - 118 },
-        4: { cellWidth: 18 },
+        2: { cellWidth: 56 },
+        3: { cellWidth: contentWidth - 116 },
+        4: { cellWidth: 18, halign: "center", fontStyle: "bold" },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 4) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
       },
       head: [["Q#", "Pillar", "Question", "Submitted Answer", "Score"]],
       body: report.questionItems.map((item) => [
@@ -1642,9 +1956,66 @@ export function buildEmployeePdfBuffer(
         toPdfSafeText(item.scoreLabel),
       ]),
     });
+    y = getLastAutoTableY(doc, y) + 9;
   }
 
-  applyPdfChrome(
+  // Section 3: Individual Improvement Plan (strictly derived from this employee's responses)
+  y = ensurePdfSpace(doc, y, 32);
+  y = drawPdfSectionHeading(doc, y, "3. Individual Improvement Plan", 44);
+
+  const individualPlan = buildIndividualEmployeeImprovementPlan(report);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  const introLines = doc.splitTextToSize(
+    toPdfSafeText(individualPlan.summaryMessage),
+    contentWidth
+  );
+  y = ensurePdfSpace(doc, y, introLines.length * 4.5 + 4);
+  doc.text(introLines, 14, y);
+  y += introLines.length * 4.5 + 4;
+
+  if (individualPlan.recommendations.length > 0) {
+    autoTable(doc, {
+      startY: y,
+      margin: { top: 24, bottom: 20, left: 14, right: 14 },
+      theme: "grid",
+      showHead: "everyPage",
+      rowPageBreak: "avoid",
+      headStyles: { fillColor: PDF_NAVY, textColor: 255, fontSize: 8.5, fontStyle: "bold" },
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.8,
+        overflow: "linebreak",
+        lineColor: [214, 222, 235],
+        textColor: [30, 41, 59],
+      },
+      columnStyles: {
+        0: { cellWidth: 16, halign: "center", fontStyle: "bold", textColor: PDF_NAVY },
+        1: { cellWidth: 36, fontStyle: "bold", textColor: PDF_NAVY },
+        2: { cellWidth: 48 },
+        3: { cellWidth: contentWidth - 100 },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 0) {
+          data.cell.styles.textColor = PDF_ORANGE;
+        }
+      },
+      head: [["Priority", "Pillar & Performance", "Observed Focus", "Recommended Action"]],
+      body: individualPlan.recommendations.map((rec) => [
+        `#${rec.priorityOrder}`,
+        toPdfSafeText(
+          `${rec.pillarTitle}\n${
+            rec.pillarScore !== null ? `${rec.pillarScore}% · ` : ""
+          }${rec.performanceLabel}`
+        ),
+        toPdfSafeText(rec.focusSummary),
+        toPdfSafeText(rec.recommendation),
+      ]),
+    });
+  }
+
+  applyBrandPdfChrome(
     doc,
     `${report.surveyTitle} — Individual Employee Report`,
     generatedAtLabel

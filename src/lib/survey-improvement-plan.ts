@@ -263,7 +263,7 @@ const TOPIC_GUIDANCE_RULES: { keywords: string[]; guidance: QuestionGuidance }[]
   },
 ];
 
-function resolveQuestionGuidance(
+export function resolveQuestionGuidance(
   questionText: string,
   pillarTitle: string
 ): QuestionGuidance {
@@ -279,7 +279,7 @@ function resolveQuestionGuidance(
   };
 }
 
-function getMaintainRecommendation(pillarKey: string, title: string, avgScore: number): string {
+export function getMaintainRecommendation(pillarKey: string, title: string, avgScore: number): string {
   switch (pillarKey) {
     case "emergency":
       return `Emergency Preparedness scored ${avgScore}% across completed responses. Continue quarterly evacuation drills, keep emergency contact rosters current, and reinforce assembly point briefings for new joiners.`;
@@ -533,9 +533,9 @@ export function generateSurveyImprovementPlan(params: {
       .join(" and ");
     const passPhrase =
       params.organisationPassed === true
-        ? `meets the organisation passing benchmark (>${passThreshold}%)`
+        ? `meets the organisation passing benchmark (>=${passThreshold}%)`
         : params.organisationPassed === false
-          ? `is currently below the organisation passing benchmark (>${passThreshold}%)`
+          ? `is currently below the organisation passing benchmark (>=${passThreshold}%)`
           : `reflects current completed responses`;
     const strongestPhrase =
       strongestPillar && strongestPillar.key !== weakestPillar?.key
