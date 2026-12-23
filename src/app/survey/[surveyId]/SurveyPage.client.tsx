@@ -333,8 +333,32 @@ export default function SurveyPageClient({
       });
 
       const data = await res.json();
+
       if (!res.ok) {
-        setErrorMsg(data?.error || "Could not submit your feedback. Please try again.");
+        const serverError = data?.error || "";
+
+        // Detect duplicate email response
+        const isDuplicateEmail =
+          /already.*(used|submitted|exist|registered)|duplicate.*email|email.*(already|duplicate)/i.test(
+            serverError
+          );
+
+        if (isDuplicateEmail) {
+          setEmailError(
+            "This email address has already been used to submit this survey. Please use a different email address."
+          );
+
+          setErrorMsg(
+            "This email address has already been used. Please enter a different email address."
+          );
+
+          scheduleFocusTarget({ type: "email" });
+          return;
+        }
+
+        setErrorMsg(
+          serverError || "Could not submit your feedback. Please try again."
+        );
         return;
       }
 
