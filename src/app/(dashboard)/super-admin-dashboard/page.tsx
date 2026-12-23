@@ -19,7 +19,6 @@ async function getDashboardData() {
       volunteerRes,
       emergencyRes,
       completedDrillsRes,
-      pendingDrillsRes,
       workshopsRes,
       locationsRes,
       safetyClassesRes
@@ -27,8 +26,7 @@ async function getDashboardData() {
       supabase.from("profiles").select("id", { count: "exact", head: true }),
       supabase.from("profiles").select("id", { count: "exact", head: true }).eq("role", "employee").eq("is_volunteer", true),
       Promise.resolve({ count: 0 }), // Static value for incidents
-      supabase.from("drills").select("id", { count: "exact", head: true }).eq("status", "completed"),
-      supabase.from("drills").select("id", { count: "exact", head: true }).eq("status", "pending"),
+      supabase.from("drills").select("id", { count: "exact", head: true }).eq("is_completed", true),
       supabase.from("scheduled_classes").select("status").in("status", ["approved", "pending"]), // Get actual data for processing
       supabase.from('locations').select('*', { count: 'exact', head: true }),
       supabase.from("scheduled_classes")
@@ -39,6 +37,9 @@ async function getDashboardData() {
       `)
       .order("start_time", { ascending: false })
     ]);
+    if (completedDrillsRes.error) {
+      console.error("Failed to fetch completed drills count:", completedDrillsRes.error);
+    }
     // console.log("Workshops Data:", workshopsRes);
     // console.log("Test Data:", workshopsRes);
     // Process chart data
